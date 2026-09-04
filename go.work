@@ -4,6 +4,7 @@ use (
 	.
 	./plugins/browser-example
 	./plugins/network
+	./plugins/springboot-actuator
 	./plugins/template
 	./sdk
 )
