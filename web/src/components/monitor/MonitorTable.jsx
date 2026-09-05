@@ -24,10 +24,10 @@ export function MonitorTable({ monitors, modules = [], onRun, onEdit, onDuplicat
               <strong title={monitor.name}>{monitor.name}</strong>
               {summary && <span title={summary}>{summary}</span>}
             </div>
-            <span className="monitor-mobile-badges"><Badge variant="outline">{moduleName}</Badge><StatusBadge monitor={monitor} /></span>
+            <span className="monitor-mobile-badges"><Badge variant="outline" title={moduleName}>{moduleName}</Badge><StatusBadge monitor={monitor} /></span>
           </div>
         </TableCell>
-        <TableCell className="monitor-module-cell" data-label="模块"><Badge variant="outline">{moduleName}</Badge></TableCell>
+        <TableCell className="monitor-module-cell" data-label="模块"><Badge variant="outline" title={moduleName}>{moduleName}</Badge></TableCell>
         <TableCell className="monitor-schedule-cell" data-label="调度"><div className="schedule-summary">{(monitor.schedules || []).map((schedule) => <code title={schedule} key={schedule}>{schedule}</code>)}</div></TableCell>
         <TableCell className="monitor-next-run-cell" data-label="下次执行"><span className="last-run">{formatDate(monitor.next_run_at, !monitor.enabled ? "已停用" : moduleUnavailable ? "调度暂停" : "暂无计划")}</span></TableCell>
         <TableCell className="monitor-status-cell" data-label="状态"><StatusBadge monitor={monitor} /></TableCell>
