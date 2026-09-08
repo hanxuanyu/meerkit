@@ -29,6 +29,15 @@ const (
 var healthEndpoints = []string{"health", "health/readiness", "health/liveness"}
 var clusterPolicies = []string{"all", "any", "quorum"}
 
+const (
+	probeHealthy            = "healthy"
+	probeUnhealthy          = "unhealthy"
+	probeUnreachable        = "unreachable"
+	probeInvalidResponse    = "invalid_response"
+	availabilityAvailable   = "available"
+	availabilityUnavailable = "unavailable"
+)
+
 type moduleMode string
 
 const (
@@ -99,16 +108,17 @@ func (m *Module) mode() moduleMode {
 
 func commonProperties() map[string]any {
 	return map[string]any{
-		"actuator_path":   map[string]any{"type": "string", "default": defaultActuatorPath},
-		"health_endpoint": map[string]any{"type": "string", "enum": healthEndpoints, "default": "health"},
-		"expected_status": map[string]any{"type": "string", "enum": []string{"UP", "DOWN", "OUT_OF_SERVICE", "UNKNOWN"}, "default": defaultExpected},
-		"timeout_seconds": map[string]any{"type": "integer", "default": defaultTimeout, "minimum": 1, "maximum": 60},
-		"headers":         map[string]any{"type": "object"},
-		"username":        map[string]any{"type": "string"},
-		"password":        map[string]any{"type": "string"},
-		"bearer_token":    map[string]any{"type": "string"},
-		"verify_tls":      map[string]any{"type": "boolean", "default": true},
-		"include_details": map[string]any{"type": "boolean", "default": true},
+		"actuator_path":        map[string]any{"type": "string", "default": defaultActuatorPath},
+		"health_endpoint":      map[string]any{"type": "string", "enum": healthEndpoints, "default": "health"},
+		"expected_status":      map[string]any{"type": "string", "enum": []string{"UP", "DOWN", "OUT_OF_SERVICE", "UNKNOWN"}, "default": defaultExpected},
+		"timeout_seconds":      map[string]any{"type": "integer", "default": defaultTimeout, "minimum": 1, "maximum": 60},
+		"headers":              map[string]any{"type": "object"},
+		"username":             map[string]any{"type": "string"},
+		"password":             map[string]any{"type": "string"},
+		"bearer_token":         map[string]any{"type": "string"},
+		"verify_tls":           map[string]any{"type": "boolean", "default": true},
+		"include_details":      map[string]any{"type": "boolean", "default": true},
+		"include_raw_response": map[string]any{"type": "boolean", "default": true},
 	}
 }
 
@@ -124,21 +134,23 @@ func commonParameters() []sdk.ParameterDescriptor {
 		{Key: "bearer_token", Label: "Bearer Token", Type: sdk.ParameterString, Secret: true, Order: 130},
 		{Key: "verify_tls", Label: "校验 TLS 证书", Type: sdk.ParameterBoolean, Default: true, Order: 140},
 		{Key: "include_details", Label: "包含健康详情", Type: sdk.ParameterBoolean, Default: true, Order: 150, Description: "将 Actuator 返回的 details 写入结果；不会写入日志。"},
+		{Key: "include_raw_response", Label: "包含原始响应", Type: sdk.ParameterBoolean, Default: true, Order: 160, Description: "将响应体原文写入结果；解析后的 response_json 始终保留，便于后续按 JSON 路径取值。"},
 	}
 }
 
 func singleResultProperties() map[string]any {
 	return map[string]any{
-		"success": map[string]any{"type": "boolean"}, "reachable": map[string]any{"type": "boolean"}, "http_status": map[string]any{"type": "integer"},
+		"success": map[string]any{"type": "boolean"}, "reachable": map[string]any{"type": "boolean"}, "availability_status": map[string]any{"type": "string", "enum": []string{availabilityAvailable, availabilityUnavailable}}, "probe_status": map[string]any{"type": "string", "enum": []string{probeHealthy, probeUnhealthy, probeUnreachable, probeInvalidResponse}}, "http_status": map[string]any{"type": "integer"},
 		"health_status": map[string]any{"type": "string"}, "duration_ms": map[string]any{"type": "number"}, "endpoint": map[string]any{"type": "string"},
-		"details": map[string]any{}, "error": map[string]any{"type": "string"},
+		"details": map[string]any{}, "raw_response": map[string]any{"type": "string"}, "response_json": map[string]any{}, "response_truncated": map[string]any{"type": "boolean"}, "error": map[string]any{"type": "string"},
 	}
 }
 
 func clusterResultProperties() map[string]any {
 	return map[string]any{
-		"success": map[string]any{"type": "boolean"}, "policy": map[string]any{"type": "string"}, "expected_status": map[string]any{"type": "string"},
+		"success": map[string]any{"type": "boolean"}, "cluster_status": map[string]any{"type": "string", "enum": []string{"healthy", "degraded", "unhealthy", "unavailable"}}, "policy": map[string]any{"type": "string"}, "expected_status": map[string]any{"type": "string"},
 		"healthy_nodes": map[string]any{"type": "integer"}, "total_nodes": map[string]any{"type": "integer"}, "healthy_percent": map[string]any{"type": "number"},
+		"reachable_nodes": map[string]any{"type": "integer"}, "unreachable_nodes": map[string]any{"type": "integer"}, "unhealthy_nodes": map[string]any{"type": "integer"}, "availability_percent": map[string]any{"type": "number"},
 		"duration_ms": map[string]any{"type": "number"}, "nodes": map[string]any{"type": "array"},
 	}
 }
@@ -147,11 +159,16 @@ func singleResultFields() []sdk.ResultFieldDescriptor {
 	return []sdk.ResultFieldDescriptor{
 		{Name: "success", Label: "健康检查成功", Type: "boolean", Operators: []string{"is_true", "is_false", "changed"}},
 		{Name: "reachable", Label: "服务可达", Type: "boolean", Operators: []string{"is_true", "is_false", "changed"}},
+		{Name: "availability_status", Label: "服务可用性", Type: "string", Operators: []string{"equals", "not_equals", "changed"}},
+		{Name: "probe_status", Label: "探测状态", Description: "healthy、unhealthy、unreachable 或 invalid_response。", Type: "string", Operators: []string{"equals", "not_equals", "changed"}},
 		{Name: "http_status", Label: "HTTP 状态码", Type: "number", Operators: []string{"equals", "not_equals", "gt", "gte", "lt", "lte", "changed"}},
 		{Name: "health_status", Label: "Actuator 状态", Type: "string", Operators: []string{"equals", "not_equals", "changed"}},
 		{Name: "duration_ms", Label: "请求耗时", Type: "number", Unit: "ms", Operators: []string{"equals", "gt", "gte", "lt", "lte", "changed"}},
 		{Name: "endpoint", Label: "探测地址", Type: "string", Operators: []string{"equals", "not_equals", "contains", "changed"}},
 		{Name: "details", Label: "健康详情", Type: "json", Path: true, Operators: []string{"exists", "contains", "changed"}},
+		{Name: "raw_response", Label: "原始响应", Type: "text", Operators: []string{"exists", "contains", "changed"}},
+		{Name: "response_json", Label: "响应 JSON", Type: "json", Path: true, Operators: []string{"exists", "contains", "changed"}},
+		{Name: "response_truncated", Label: "响应是否截断", Type: "boolean", Operators: []string{"is_true", "is_false", "changed"}},
 		{Name: "error", Label: "错误信息", Type: "string", Operators: []string{"exists", "contains", "changed"}},
 	}
 }
@@ -159,11 +176,16 @@ func singleResultFields() []sdk.ResultFieldDescriptor {
 func clusterResultFields() []sdk.ResultFieldDescriptor {
 	return []sdk.ResultFieldDescriptor{
 		{Name: "success", Label: "集群健康", Type: "boolean", Operators: []string{"is_true", "is_false", "changed"}},
+		{Name: "cluster_status", Label: "集群状态", Type: "string", Operators: []string{"equals", "not_equals", "changed"}},
 		{Name: "policy", Label: "判定策略", Type: "string", Operators: []string{"equals", "not_equals", "changed"}},
 		{Name: "expected_status", Label: "期望状态", Type: "string", Operators: []string{"equals", "not_equals"}},
 		{Name: "healthy_nodes", Label: "健康节点数", Type: "number", Operators: []string{"equals", "gt", "gte", "lt", "lte", "changed"}},
 		{Name: "total_nodes", Label: "节点总数", Type: "number", Operators: []string{"equals", "gt", "gte", "lt", "lte", "changed"}},
 		{Name: "healthy_percent", Label: "健康比例", Type: "number", Unit: "%", Operators: []string{"equals", "gt", "gte", "lt", "lte", "changed"}},
+		{Name: "reachable_nodes", Label: "可达节点数", Type: "number", Operators: []string{"equals", "gt", "gte", "lt", "lte", "changed"}},
+		{Name: "unreachable_nodes", Label: "不可达节点数", Type: "number", Operators: []string{"equals", "gt", "gte", "lt", "lte", "changed"}},
+		{Name: "unhealthy_nodes", Label: "异常节点数", Type: "number", Operators: []string{"equals", "gt", "gte", "lt", "lte", "changed"}},
+		{Name: "availability_percent", Label: "服务可用率", Type: "number", Unit: "%", Operators: []string{"equals", "gt", "gte", "lt", "lte", "changed"}},
 		{Name: "duration_ms", Label: "总耗时", Type: "number", Unit: "ms", Operators: []string{"equals", "gt", "gte", "lt", "lte", "changed"}},
 		{Name: "nodes", Label: "节点结果", Type: "json", Path: true, Operators: []string{"exists", "contains", "changed"}},
 	}
@@ -269,48 +291,63 @@ func (m *Module) Execute(ctx context.Context, raw json.RawMessage) (sdk.Observat
 		if node.Success {
 			return sdk.Observation{Success: true, SchemaVersion: resultSchemaVersion, Result: result, ResultSets: sets, Summary: singleSummary(config, node)}, nil
 		}
-		code := "actuator_unhealthy"
-		if !node.Reachable {
-			code = "actuator_unreachable"
-		}
-		execErr := fmt.Errorf("Actuator health check failed: %s", nodeError(node))
-		return sdk.Observation{Success: false, SchemaVersion: resultSchemaVersion, Result: result, ResultSets: sets, Summary: singleSummary(config, node), ErrorCode: code, ErrorMessage: execErr.Error()}, execErr
+		code := nodeErrorCode(node)
+		return sdk.Observation{Success: false, SchemaVersion: resultSchemaVersion, Result: result, ResultSets: sets, Summary: singleSummary(config, node), ErrorCode: code, ErrorMessage: fmt.Sprintf("Actuator health check failed: %s", nodeError(node))}, nil
 	}
 	percent := float64(healthy) * 100 / float64(len(results))
 	success := aggregate(config.Policy, healthy, len(results), config.Quorum)
 	result := map[string]any{"success": success, "policy": config.Policy, "expected_status": config.ExpectedStatus, "healthy_nodes": healthy, "total_nodes": len(results), "healthy_percent": percent, "duration_ms": time.Since(started).Milliseconds(), "nodes": nodesAsAny(results)}
+	reachable := 0
+	unreachable := 0
+	unhealthy := 0
+	invalidResponses := 0
+	for _, node := range results {
+		if node.Reachable {
+			reachable++
+			if !node.Success {
+				unhealthy++
+			}
+			if node.ProbeStatus == probeInvalidResponse {
+				invalidResponses++
+			}
+		} else {
+			unreachable++
+		}
+	}
+	clusterStatus := clusterProbeStatus(healthy, reachable, len(results))
+	result["cluster_status"] = clusterStatus
+	result["reachable_nodes"] = reachable
+	result["unreachable_nodes"] = unreachable
+	result["unhealthy_nodes"] = unhealthy
+	result["availability_percent"] = float64(reachable) * 100 / float64(len(results))
 	sets := map[string]map[string]any{"cluster": clone(result)}
 	if success {
 		return sdk.Observation{Success: true, SchemaVersion: resultSchemaVersion, Result: result, ResultSets: sets, Summary: summary(config, healthy, len(results), percent)}, nil
 	}
 	code := "actuator_unhealthy"
-	reachable := 0
-	for _, node := range results {
-		if node.Reachable {
-			reachable++
-		}
-	}
 	if reachable == 0 {
 		code = "actuator_unreachable"
+	} else if invalidResponses == reachable {
+		code = "actuator_invalid_response"
 	}
-	execErr := fmt.Errorf("Actuator health check failed: %d/%d nodes healthy", healthy, len(results))
-	return sdk.Observation{Success: false, SchemaVersion: resultSchemaVersion, Result: result, ResultSets: sets, Summary: summary(config, healthy, len(results), percent), ErrorCode: code, ErrorMessage: execErr.Error()}, execErr
+	return sdk.Observation{Success: false, SchemaVersion: resultSchemaVersion, Result: result, ResultSets: sets, Summary: summary(config, healthy, len(results), percent), ErrorCode: code, ErrorMessage: fmt.Sprintf("Actuator health check failed: %d/%d nodes healthy", healthy, len(results))}, nil
 }
 
 type config struct {
-	Targets        []string
-	ActuatorPath   string
-	HealthEndpoint string
-	ExpectedStatus string
-	Policy         string
-	Quorum         int
-	Timeout        int
-	Headers        map[string]string
-	Username       string
-	Password       string
-	BearerToken    string
-	VerifyTLS      bool
-	IncludeDetails bool
+	Targets            []string
+	ActuatorPath       string
+	HealthEndpoint     string
+	ExpectedStatus     string
+	Policy             string
+	Quorum             int
+	Timeout            int
+	Headers            map[string]string
+	Username           string
+	Password           string
+	BearerToken        string
+	VerifyTLS          bool
+	IncludeDetails     bool
+	IncludeRawResponse bool
 }
 
 func decodeConfig(raw json.RawMessage, mode moduleMode) (config, error) {
@@ -365,24 +402,29 @@ func decodeConfig(raw json.RawMessage, mode moduleMode) (config, error) {
 	if err != nil {
 		return config{}, fmt.Errorf("headers: %w", err)
 	}
-	return config{Targets: targets, ActuatorPath: path, HealthEndpoint: endpoint, ExpectedStatus: strings.ToUpper(expected), Policy: strings.ToLower(policy), Quorum: intValue(values, "quorum_percent", defaultQuorum), Timeout: intValue(values, "timeout_seconds", defaultTimeout), Headers: headers, Username: stringValue(values, "username"), Password: stringValue(values, "password"), BearerToken: stringValue(values, "bearer_token"), VerifyTLS: boolValue(values, "verify_tls", true), IncludeDetails: boolValue(values, "include_details", true)}, nil
+	return config{Targets: targets, ActuatorPath: path, HealthEndpoint: endpoint, ExpectedStatus: strings.ToUpper(expected), Policy: strings.ToLower(policy), Quorum: intValue(values, "quorum_percent", defaultQuorum), Timeout: intValue(values, "timeout_seconds", defaultTimeout), Headers: headers, Username: stringValue(values, "username"), Password: stringValue(values, "password"), BearerToken: stringValue(values, "bearer_token"), VerifyTLS: boolValue(values, "verify_tls", true), IncludeDetails: boolValue(values, "include_details", true), IncludeRawResponse: boolValue(values, "include_raw_response", true)}, nil
 }
 
 type nodeResult struct {
-	Address      string
-	Endpoint     string
-	Success      bool
-	Reachable    bool
-	HTTPStatus   int
-	HealthStatus string
-	DurationMS   int64
-	Details      any
-	Error        string
+	Address            string
+	Endpoint           string
+	Success            bool
+	Reachable          bool
+	AvailabilityStatus string
+	ProbeStatus        string
+	HTTPStatus         int
+	HealthStatus       string
+	DurationMS         int64
+	Details            any
+	RawResponse        string
+	ResponseJSON       any
+	ResponseTruncated  bool
+	Error              string
 }
 
 func (m *Module) probe(parent context.Context, target string, cfg config) nodeResult {
 	endpoint, err := endpointURL(target, cfg.ActuatorPath, cfg.HealthEndpoint)
-	result := nodeResult{Address: safeURL(target), Endpoint: safeURL(endpoint)}
+	result := nodeResult{Address: safeURL(target), Endpoint: safeURL(endpoint), AvailabilityStatus: availabilityUnavailable, ProbeStatus: probeUnreachable, HealthStatus: "UNKNOWN"}
 	if err != nil {
 		result.Error = err.Error()
 		return result
@@ -414,29 +456,56 @@ func (m *Module) probe(parent context.Context, target string, cfg config) nodeRe
 	defer response.Body.Close()
 	result.HTTPStatus = response.StatusCode
 	result.Reachable = true
+	result.AvailabilityStatus = availabilityAvailable
 	body, readErr := io.ReadAll(io.LimitReader(response.Body, maxResponseBytes+1))
 	if readErr != nil {
+		result.ProbeStatus = probeInvalidResponse
 		result.Error = readErr.Error()
 		return result
 	}
 	if len(body) > maxResponseBytes {
+		result.ProbeStatus = probeInvalidResponse
+		if cfg.IncludeRawResponse {
+			result.RawResponse = string(body[:maxResponseBytes])
+			result.ResponseTruncated = true
+		}
 		result.Error = fmt.Sprintf("response exceeds %d bytes", maxResponseBytes)
 		return result
 	}
-	var payload map[string]any
-	if len(body) > 0 && json.Unmarshal(body, &payload) == nil {
-		if status, ok := payload["status"].(string); ok {
-			result.HealthStatus = strings.ToUpper(status)
-		}
-		if cfg.IncludeDetails {
-			result.Details = payload["details"]
+	if cfg.IncludeRawResponse {
+		result.RawResponse = string(body)
+	}
+	var payload any
+	jsonErr := json.Unmarshal(body, &payload)
+	statusFound := false
+	if jsonErr == nil {
+		result.ResponseJSON = payload
+		if object, ok := payload.(map[string]any); ok {
+			if status, ok := object["status"].(string); ok && strings.TrimSpace(status) != "" {
+				result.HealthStatus = strings.ToUpper(strings.TrimSpace(status))
+				statusFound = true
+			}
+			if cfg.IncludeDetails {
+				result.Details = object["details"]
+			}
 		}
 	}
-	if result.HealthStatus == "" {
-		result.HealthStatus = "UNKNOWN"
+	if jsonErr != nil || !statusFound {
+		result.ProbeStatus = probeInvalidResponse
+		if jsonErr != nil {
+			result.Error = "response body is not valid JSON: " + jsonErr.Error()
+		} else if len(body) == 0 {
+			result.Error = "response body is empty"
+		} else {
+			result.Error = "response JSON does not contain a string status"
+		}
+		return result
 	}
 	result.Success = response.StatusCode >= 200 && response.StatusCode < 300 && result.HealthStatus == cfg.ExpectedStatus
-	if !result.Success && result.Error == "" {
+	if result.Success {
+		result.ProbeStatus = probeHealthy
+	} else {
+		result.ProbeStatus = probeUnhealthy
 		result.Error = fmt.Sprintf("HTTP %d, status %s", response.StatusCode, result.HealthStatus)
 	}
 	m.logger().InfoContext(parent, "actuator probe completed", "target", result.Address, "http_status", result.HTTPStatus, "health_status", result.HealthStatus, "success", result.Success, "duration_ms", result.DurationMS)
@@ -530,6 +599,12 @@ func summary(cfg config, healthy, total int, percent float64) string {
 }
 
 func singleSummary(cfg config, node nodeResult) string {
+	if node.ProbeStatus == probeUnreachable {
+		return fmt.Sprintf("Spring Boot Actuator %s：服务不可达（%d ms）", cfg.HealthEndpoint, node.DurationMS)
+	}
+	if node.ProbeStatus == probeInvalidResponse {
+		return fmt.Sprintf("Spring Boot Actuator %s：响应无效（HTTP %d，%d ms）", cfg.HealthEndpoint, node.HTTPStatus, node.DurationMS)
+	}
 	status := node.HealthStatus
 	if status == "" {
 		status = "UNKNOWN"
@@ -545,14 +620,36 @@ func nodeError(node nodeResult) string {
 }
 
 func nodeAsMap(node nodeResult) map[string]any {
-	value := map[string]any{"success": node.Success, "reachable": node.Reachable, "http_status": node.HTTPStatus, "health_status": node.HealthStatus, "duration_ms": node.DurationMS, "endpoint": node.Endpoint}
-	if node.Details != nil {
-		value["details"] = node.Details
+	return map[string]any{
+		"success": node.Success, "reachable": node.Reachable, "availability_status": node.AvailabilityStatus, "probe_status": node.ProbeStatus,
+		"http_status": node.HTTPStatus, "health_status": node.HealthStatus, "duration_ms": node.DurationMS, "endpoint": node.Endpoint,
+		"details": node.Details, "raw_response": node.RawResponse, "response_json": node.ResponseJSON,
+		"response_truncated": node.ResponseTruncated, "error": node.Error,
 	}
-	if node.Error != "" {
-		value["error"] = node.Error
+}
+
+func nodeErrorCode(node nodeResult) string {
+	switch node.ProbeStatus {
+	case probeUnreachable:
+		return "actuator_unreachable"
+	case probeInvalidResponse:
+		return "actuator_invalid_response"
+	default:
+		return "actuator_unhealthy"
 	}
-	return value
+}
+
+func clusterProbeStatus(healthy, reachable, total int) string {
+	if reachable == 0 {
+		return "unavailable"
+	}
+	if healthy == total {
+		return "healthy"
+	}
+	if healthy == 0 {
+		return "unhealthy"
+	}
+	return "degraded"
 }
 
 func nodesAsAny(nodes []nodeResult) []any {

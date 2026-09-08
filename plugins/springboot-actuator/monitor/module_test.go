@@ -3,8 +3,10 @@ package monitor
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -74,6 +76,9 @@ func TestExecuteProbesClusterAndAggregatesAnyPolicy(t *testing.T) {
 	if !strings.Contains(observation.Summary, "1/2") {
 		t.Fatalf("unexpected summary: %s", observation.Summary)
 	}
+	if observation.Result["cluster_status"] != "degraded" || observation.Result["reachable_nodes"] != 2 || observation.Result["unreachable_nodes"] != 0 || observation.Result["unhealthy_nodes"] != 1 {
+		t.Fatalf("unexpected cluster availability fields: %#v", observation.Result)
+	}
 }
 
 func TestExecuteReturnsUnhealthyObservationForDownNode(t *testing.T) {
@@ -82,11 +87,73 @@ func TestExecuteReturnsUnhealthyObservationForDownNode(t *testing.T) {
 	})}}
 	config, _ := json.Marshal(map[string]any{"service_address": "http://down.test"})
 	observation, err := module.Execute(context.Background(), config)
-	if err == nil || observation.Success || observation.ErrorCode != "actuator_unhealthy" {
+	if err != nil || observation.Success || observation.ErrorCode != "actuator_unhealthy" {
 		t.Fatalf("unexpected unhealthy result: observation=%#v error=%v", observation, err)
 	}
-	if observation.Result["health_status"] != "DOWN" || observation.Result["reachable"] != true {
+	if observation.Result["health_status"] != "DOWN" || observation.Result["reachable"] != true || observation.Result["probe_status"] != "unhealthy" {
 		t.Fatalf("unexpected single-node result: %#v", observation.Result)
+	}
+	if observation.Result["raw_response"] != `{"status":"DOWN"}` {
+		t.Fatalf("raw response missing: %#v", observation.Result)
+	}
+}
+
+func TestExecuteTreatsUnreachableAsUnavailable(t *testing.T) {
+	module := &Module{Mode: singleMode, HTTPClient: &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+		return nil, &url.Error{Op: "Get", URL: "http://down.test/actuator/health", Err: errors.New("connection refused")}
+	})}}
+	config := json.RawMessage(`{"service_address":"http://down.test"}`)
+	observation, err := module.Execute(context.Background(), config)
+	if err != nil || observation.Success || observation.ErrorCode != "actuator_unreachable" {
+		t.Fatalf("unexpected unreachable result: observation=%#v error=%v", observation, err)
+	}
+	if observation.Result["reachable"] != false || observation.Result["availability_status"] != "unavailable" || observation.Result["probe_status"] != "unreachable" {
+		t.Fatalf("unexpected availability fields: %#v", observation.Result)
+	}
+	for _, key := range []string{"success", "reachable", "availability_status", "probe_status", "http_status", "health_status", "duration_ms", "endpoint", "details", "raw_response", "response_json", "response_truncated", "error"} {
+		if _, ok := observation.ResultSets["health"][key]; !ok {
+			t.Fatalf("unreachable result set misses field %q: %#v", key, observation.ResultSets["health"])
+		}
+	}
+}
+
+func TestExecuteKeepsRawResponseForInvalidActuatorPayload(t *testing.T) {
+	module := &Module{Mode: singleMode, HTTPClient: &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+		return response(http.StatusOK, `not-json`), nil
+	})}}
+	observation, err := module.Execute(context.Background(), json.RawMessage(`{"service_address":"http://one.test"}`))
+	if err != nil || observation.ErrorCode != "actuator_invalid_response" {
+		t.Fatalf("unexpected invalid payload result: observation=%#v error=%v", observation, err)
+	}
+	if observation.Result["probe_status"] != "invalid_response" || observation.Result["availability_status"] != "available" || observation.Result["raw_response"] != "not-json" {
+		t.Fatalf("unexpected invalid payload fields: %#v", observation.Result)
+	}
+}
+
+func TestExecuteAcceptsExplicitUnknownActuatorStatusWhenConfigured(t *testing.T) {
+	module := &Module{Mode: singleMode, HTTPClient: &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+		return response(http.StatusOK, `{"status":"UNKNOWN"}`), nil
+	})}}
+	config := json.RawMessage(`{"service_address":"http://one.test","expected_status":"UNKNOWN"}`)
+	observation, err := module.Execute(context.Background(), config)
+	if err != nil || !observation.Success || observation.Result["probe_status"] != "healthy" {
+		t.Fatalf("explicit UNKNOWN should be a valid configured status: observation=%#v error=%v", observation, err)
+	}
+}
+
+func TestExecuteCanOmitRawResponseWhileKeepingParsedJSON(t *testing.T) {
+	module := &Module{Mode: singleMode, HTTPClient: &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+		return response(http.StatusOK, `{"status":"UP","details":{"db":{"status":"UP"}}}`), nil
+	})}}
+	observation, err := module.Execute(context.Background(), json.RawMessage(`{"service_address":"http://one.test","include_raw_response":false}`))
+	if err != nil {
+		t.Fatalf("execute failed: %v", err)
+	}
+	if observation.Result["raw_response"] != "" {
+		t.Fatalf("raw response should be empty when disabled: %#v", observation.Result)
+	}
+	if _, ok := observation.Result["response_json"]; !ok {
+		t.Fatalf("parsed JSON should remain available: %#v", observation.Result)
 	}
 }
 
