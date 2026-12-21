@@ -40,6 +40,7 @@ export function BrowserDebugPage() {
   const captureIDRef = useRef("");
 
   const agents = status?.connected_agents || [];
+  const localAgentIDs = new Set(status?.local_agent_ids || []);
   const definitions = catalog?.actions || [];
   const definition = definitions.find((item) => item.type === actionType) || definitions[0];
   const windows = targets?.windows || [];
@@ -102,7 +103,7 @@ export function BrowserDebugPage() {
           if (value.type === "browser.network.status" && value.session_id === captureIDRef.current && value.payload?.status === "stopped") {
             captureIDRef.current = ""; setCapture(null); if (value.payload.error) notifyBrowserError(value.payload.error);
           }
-          if (value.type === "browser.targets.changed") { void loadStatus(); void loadTargets(agentRef.current); }
+          if (value.type === "browser.targets.changed" || value.type === "browser.agent.status") { void loadStatus(); void loadTargets(agentRef.current); }
         } catch { /* ignore malformed debug events */ }
       };
       socket.onclose = () => { if (!stopped) retry = window.setTimeout(connect, 1500); };
@@ -173,7 +174,7 @@ export function BrowserDebugPage() {
       <div className="browser-debug-toolbar">
         <TabsList><TabsTrigger value="actions"><Settings2 size={13} />浏览器操作</TabsTrigger><TabsTrigger value="network"><Network size={13} />网络捕获 {capture ? <Badge tone="success">{network.length}</Badge> : null}</TabsTrigger></TabsList>
         <div className="browser-target-toolbar">
-          <Field label="执行节点"><Select value={agentID} onValueChange={setAgentID}><SelectTrigger><SelectValue placeholder="选择在线节点" /></SelectTrigger><SelectContent>{agents.map((agent) => <SelectItem key={agent.id} value={agent.id}>{agent.name || agent.id}</SelectItem>)}</SelectContent></Select></Field>
+          <Field label="执行节点"><Select value={agentID} onValueChange={setAgentID}><SelectTrigger><SelectValue placeholder="选择在线节点" /></SelectTrigger><SelectContent>{agents.map((agent) => <SelectItem key={agent.id} value={agent.id}>{agent.name || agent.id}{localAgentIDs.has(agent.id) ? " · 本机" : ""}</SelectItem>)}</SelectContent></Select></Field>
           <Field label="窗口"><Select value={windowID} onValueChange={(value) => { setWindowID(value); setTabID(""); }}><SelectTrigger><SelectValue placeholder="选择窗口" /></SelectTrigger><SelectContent>{windows.map((item) => <SelectItem key={item.id} value={String(item.id)}>窗口 {item.id}{item.focused ? " · 当前" : ""}</SelectItem>)}</SelectContent></Select></Field>
           <Field label="标签页"><Select value={tabID} onValueChange={setTabID}><SelectTrigger><SelectValue placeholder="选择标签页" /></SelectTrigger><SelectContent>{tabs.map((item) => <SelectItem key={item.id} value={String(item.id)}>#{item.id} {item.title || item.url || "未命名"}</SelectItem>)}</SelectContent></Select></Field>
           <IconButton title="刷新窗口和标签页" aria-label="刷新窗口和标签页" onClick={() => void loadTargets(agentID)}><RefreshCw size={14} /></IconButton>

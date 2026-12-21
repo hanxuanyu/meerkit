@@ -18,7 +18,7 @@ export function PluginTable({ plugins, busy, onDetails, onLogs, onToggleEnabled,
 function PluginRow({ plugin, busy, onDetails, onLogs, onToggleEnabled, onUninstall }) {
   const key = `${plugin.id}@${plugin.version}`;
   const path = `/api/v1/plugins/${encodeURIComponent(plugin.id)}/${encodeURIComponent(plugin.version)}`;
-  const status = pluginStatusMeta(plugin.status);
+  const status = pluginStatusMeta(plugin.status, plugin.online);
   const trust = pluginTrustMeta(plugin.trust_state);
   return <TableRow>
     <TableCell className="plugin-primary-cell"><div className="plugin-title-layout"><div className="plugin-mark"><Package size={15} /></div><button type="button" className="plugin-identity plugin-identity-button" onClick={() => onDetails(plugin)}><strong>{plugin.name}</strong><span>{plugin.id} · {plugin.version}</span>{plugin.desp && <small>{plugin.desp}</small>}</button><span className="plugin-mobile-badges"><Badge tone={trust.tone}>{trust.label}</Badge><Badge tone={status.tone}>{status.label}</Badge></span></div></TableCell>

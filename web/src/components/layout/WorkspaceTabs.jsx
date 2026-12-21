@@ -1,5 +1,5 @@
 import React from "react";
-import { Activity, AppWindow, Bell, ChartNoAxesColumnIncreasing, ChevronsRight, CircleX, Globe2, History, Inbox, Layers3, PackageOpen, RefreshCw, ScrollText, Settings2, X } from "lucide-react";
+import { Activity, AppWindow, Bell, Braces, ChartNoAxesColumnIncreasing, ChevronsRight, CircleX, Globe2, History, Inbox, Layers3, PackageOpen, RefreshCw, ScrollText, Settings2, X } from "lucide-react";
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from "../ui/ContextMenu";
 import { IconButton } from "../ui/IconButton";
 
@@ -12,6 +12,7 @@ const tabDefinitions = {
   plugins: { title: "监控插件", icon: PackageOpen, closable: true },
   browser: { title: "浏览器", icon: AppWindow, closable: true },
   browserDebug: { title: "浏览器控制", icon: Globe2, closable: true },
+  mcpDocs: { title: "MCP 服务", icon: Braces, closable: true },
   logs: { title: "日志", icon: ScrollText, closable: true },
   settings: { title: "系统设置", icon: Settings2, closable: true }
 };

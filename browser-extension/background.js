@@ -22,6 +22,7 @@ let connectionEnabled = false;
 let awaitingPong = false;
 let lastError = "";
 let activeRuns = 0;
+let ignoreNextSettingsChange = false;
 const networkSessions = new Map();
 const debuggerSessions = new Map();
 const inputQueues = new Map();
@@ -33,10 +34,14 @@ void debugController.initialize();
 
 chrome.runtime.onInstalled.addListener(() => {
   void ensureIdentity();
-  chrome.runtime.openOptionsPage();
 });
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (area === "local" && connectionEnabled && ["endpoint", "pairingToken", "agentName"].some((key) => changes[key])) void restartConnection();
+  if (area !== "local" || !["endpoint", "pairingToken", "agentName"].some((key) => changes[key])) return;
+  if (ignoreNextSettingsChange) {
+    ignoreNextSettingsChange = false;
+    return;
+  }
+  if (connectionEnabled) void restartConnection();
 });
 chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name !== RECONNECT_ALARM) return;
@@ -60,6 +65,10 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   }
   if (message?.type === "connection.disconnect") {
     void requestDisconnect().then(sendResponse).catch((error) => sendResponse({ ok: false, error: safeError(error) }));
+    return true;
+  }
+  if (message?.type === "connection.configure-from-active-tab") {
+    void configureFromActiveTab().then(sendResponse).catch((error) => sendResponse({ ok: false, error: safeError(error) }));
     return true;
   }
   if (["debug.status", "debug.set", "debug.inspector.disabled"].includes(message?.type)) {
@@ -201,6 +210,74 @@ async function requestConnect() {
   reconnectAttempt = 0;
   reconnectPending = false;
   await connect();
+  return { ok: true, ...(await status()) };
+}
+
+async function configureFromActiveTab() {
+  const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+  let pageURL;
+  try {
+    pageURL = new URL(String(tab?.url || ""));
+  } catch {
+    throw new Error("请先打开已登录的 Meerkit 页面，再使用快速连接。");
+  }
+  if (pageURL.protocol !== "https:" && pageURL.protocol !== "http:") {
+    throw new Error("当前标签页不是可用的 Meerkit 页面，请切换后重试。");
+  }
+  if (!positiveInteger(tab?.id)) throw new Error("无法读取当前浏览器标签页。");
+
+  let config;
+  try {
+    const [frame] = await chrome.scripting.executeScript({
+      target: { tabId: tab.id },
+      args: [pageURL.origin],
+      func: async (origin) => {
+        if (location.origin !== origin) return { error: "当前标签页已跳转，请确认页面后重试。" };
+        try {
+          const response = await fetch(new URL("/api/v1/browser", origin), {
+            credentials: "same-origin",
+            redirect: "error",
+            cache: "no-store",
+            signal: AbortSignal.timeout(10000)
+          });
+          if (response.status === 401) return { error: "登录已失效，请重新登录 Meerkit 后重试。" };
+          if (!response.ok) return null;
+          const { protocol, pairing_token, websocket_path } = await response.json();
+          return { protocol, pairing_token, websocket_path };
+        } catch {
+          return null;
+        }
+      }
+    });
+    config = frame?.result;
+  } catch {
+    throw new Error("无法访问当前标签页，请打开已登录的 Meerkit 页面后重试。");
+  }
+  const configError = "无法从当前 Meerkit 页面读取浏览器连接配置。";
+  if (config?.error) throw new Error(config.error);
+  if (config?.protocol !== PROTOCOL_VERSION || typeof config.pairing_token !== "string" || !config.pairing_token.trim() || typeof config.websocket_path !== "string" || !config.websocket_path.startsWith("/")) {
+    throw new Error(configError);
+  }
+  const socketURL = new URL(config.websocket_path, pageURL.origin);
+  if (socketURL.origin !== pageURL.origin || socketURL.username || socketURL.password || socketURL.hash) throw new Error(configError);
+  socketURL.protocol = pageURL.protocol === "https:" ? "wss:" : "ws:";
+  const saved = { endpoint: socketURL.href, pairingToken: config.pairing_token };
+  const current = await settings();
+  if (current.endpoint !== saved.endpoint || current.pairingToken !== saved.pairingToken) {
+    ignoreNextSettingsChange = true;
+    try {
+      await chrome.storage.local.set(saved);
+    } catch (error) {
+      ignoreNextSettingsChange = false;
+      throw error;
+    }
+  }
+  connectionEnabled = true;
+  reconnectAttempt = 0;
+  reconnectPending = false;
+  clearReconnectSchedule();
+  if (socket) await restartConnection();
+  else await connect();
   return { ok: true, ...(await status()) };
 }
 

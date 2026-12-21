@@ -1,4 +1,6 @@
-export function pluginStatusMeta(status) {
+export function pluginStatusMeta(status, online = false) {
+  if (online) return { label: "在线", tone: "success" };
+  if (status === "healthy") return { label: "离线", tone: "danger" };
   return ({
     healthy: { label: "运行中", tone: "success" },
     installed: { label: "未启用", tone: "muted" },

@@ -67,6 +67,67 @@ func TestHandlerRequiresBearerToken(t *testing.T) {
 	}
 }
 
+func TestConsoleHandlerUsesTheAdministratorTransportWithoutBearerToken(t *testing.T) {
+	handler, err := New(&fakeBrowserController{}, Options{ValidateToken: func(_ context.Context, token string) error {
+		if token != testToken {
+			return errors.New("invalid")
+		}
+		return nil
+	}, Version: "test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := httptest.NewRequest(http.MethodPost, "/api/v1/mcp/debug", bytes.NewReader([]byte(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"console","version":"1"}}}`)))
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Accept", "application/json, text/event-stream")
+	response := httptest.NewRecorder()
+	handler.ServeConsoleHTTP(response, request)
+	if response.Code != http.StatusOK {
+		t.Fatalf("console MCP status = %d, body = %s", response.Code, response.Body.String())
+	}
+	if response.Header().Get("Mcp-Session-Id") == "" {
+		t.Fatal("console MCP did not return a session ID")
+	}
+}
+
+func TestConsoleAndPublicNetworkCaptureOwnershipAreIsolated(t *testing.T) {
+	handler, err := New(&fakeBrowserController{}, Options{ValidateToken: func(_ context.Context, token string) error {
+		if token != testToken {
+			return errors.New("invalid")
+		}
+		return nil
+	}, Version: "test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	initializePayload := `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}`
+	publicInitialize := callMCP(t, handler, "", initializePayload)
+	publicSessionID := publicInitialize.Header().Get("Mcp-Session-Id")
+	if publicSessionID == "" {
+		t.Fatalf("public initialize did not return a session ID: %s", publicInitialize.Body.String())
+	}
+	callMCP(t, handler, publicSessionID, `{"jsonrpc":"2.0","method":"notifications/initialized"}`)
+	publicStart := callMCP(t, handler, publicSessionID, `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"browser_start_network_capture","arguments":{"tab_id":1}}}`)
+	if publicStart.Code != http.StatusOK || !bytes.Contains(publicStart.Body.Bytes(), []byte(`"capture-1"`)) {
+		t.Fatalf("public capture start = %d, body = %s", publicStart.Code, publicStart.Body.String())
+	}
+
+	consoleInitialize := callConsoleMCP(t, handler, "", initializePayload)
+	consoleSessionID := consoleInitialize.Header().Get("Mcp-Session-Id")
+	if consoleSessionID == "" {
+		t.Fatalf("console initialize did not return a session ID: %s", consoleInitialize.Body.String())
+	}
+	callConsoleMCP(t, handler, consoleSessionID, `{"jsonrpc":"2.0","method":"notifications/initialized"}`)
+	consoleList := callConsoleMCP(t, handler, consoleSessionID, `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"browser_list_network_captures","arguments":{}}}`)
+	if !bytes.Contains(consoleList.Body.Bytes(), []byte(`"captures":[]`)) {
+		t.Fatalf("console listed a capture owned by the public transport: %s", consoleList.Body.String())
+	}
+	consoleStop := callConsoleMCP(t, handler, consoleSessionID, `{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"browser_stop_network_capture","arguments":{"capture_id":"capture-1"}}}`)
+	if !bytes.Contains(consoleStop.Body.Bytes(), []byte("not owned by this MCP server")) {
+		t.Fatalf("console stopped or accepted a capture owned by the public transport: %s", consoleStop.Body.String())
+	}
+}
+
 func TestMCPListsAndCallsBrowserTools(t *testing.T) {
 	controller := &fakeBrowserController{agents: []browser.AgentInfo{{ID: "agent-1", Name: "Chrome"}}, actionResult: sdk.BrowserActionResult{Type: "page.info", Success: true, Data: map[string]any{"title": "Example"}}}
 	handler, err := New(controller, Options{ValidateToken: func(_ context.Context, token string) error {
@@ -94,7 +155,10 @@ func TestMCPListsAndCallsBrowserTools(t *testing.T) {
 	var toolsPayload struct {
 		Result struct {
 			Tools []struct {
-				Name string `json:"name"`
+				Name        string         `json:"name"`
+				Title       string         `json:"title"`
+				Description string         `json:"description"`
+				InputSchema map[string]any `json:"inputSchema"`
 			} `json:"tools"`
 		} `json:"result"`
 	}
@@ -103,6 +167,44 @@ func TestMCPListsAndCallsBrowserTools(t *testing.T) {
 	}
 	if len(toolsPayload.Result.Tools) != 8 {
 		t.Fatalf("tool count = %d, want 8: %s", len(toolsPayload.Result.Tools), toolsResponse.Body.String())
+	}
+	catalog := ToolCatalog()
+	if len(catalog) != len(toolsPayload.Result.Tools) {
+		t.Fatalf("documentation catalog has %d tools, registered MCP server has %d", len(catalog), len(toolsPayload.Result.Tools))
+	}
+	registered := make(map[string]struct{}, len(toolsPayload.Result.Tools))
+	descriptors := make(map[string]ToolDescriptor, len(catalog))
+	for _, descriptor := range catalog {
+		descriptors[descriptor.Name] = descriptor
+	}
+	for _, tool := range toolsPayload.Result.Tools {
+		registered[tool.Name] = struct{}{}
+		if tool.Title == "" || tool.Description == "" || tool.InputSchema["type"] != "object" {
+			t.Fatalf("registered MCP tool is missing Chinese documentation or an object schema: %+v", tool)
+		}
+		descriptor, ok := descriptors[tool.Name]
+		if !ok {
+			t.Fatalf("registered MCP tool %q is missing from the documentation catalog", tool.Name)
+		}
+		if tool.Title != descriptor.Title || tool.Description != descriptor.Description {
+			t.Fatalf("registered MCP metadata differs from its documentation catalog entry for %q", tool.Name)
+		}
+		wantSchema, err := json.Marshal(descriptor.InputSchema)
+		if err != nil {
+			t.Fatal(err)
+		}
+		gotSchema, err := json.Marshal(tool.InputSchema)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(gotSchema) != string(wantSchema) {
+			t.Fatalf("registered MCP input schema differs from its documentation catalog entry for %q", tool.Name)
+		}
+	}
+	for _, tool := range catalog {
+		if _, ok := registered[tool.Name]; !ok {
+			t.Fatalf("documented MCP tool %q is not registered", tool.Name)
+		}
 	}
 	callResponse := callMCP(t, handler, sessionID, `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"browser_list_agents","arguments":{}}}`)
 	if callResponse.Code != http.StatusOK || !bytes.Contains(callResponse.Body.Bytes(), []byte(`"agent-1"`)) {
@@ -150,5 +252,19 @@ func callMCP(t *testing.T, handler http.Handler, sessionID, payload string) *htt
 	}
 	response := httptest.NewRecorder()
 	handler.ServeHTTP(response, request)
+	return response
+}
+
+func callConsoleMCP(t *testing.T, handler *Handler, sessionID, payload string) *httptest.ResponseRecorder {
+	t.Helper()
+	request := httptest.NewRequest(http.MethodPost, "/api/v1/mcp/debug", bytes.NewBufferString(payload))
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Accept", "application/json, text/event-stream")
+	if sessionID != "" {
+		request.Header.Set("Mcp-Session-Id", sessionID)
+		request.Header.Set("Mcp-Protocol-Version", "2025-11-25")
+	}
+	response := httptest.NewRecorder()
+	handler.ServeConsoleHTTP(response, request)
 	return response
 }

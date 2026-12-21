@@ -38,6 +38,10 @@ dt { color: var(--muted); }
 dd { margin: 0; font-weight: 650; }
 .popup-page dl { margin-bottom: 9px; }
 #active-runs[data-active="true"] { color: #2563eb; }
+.popup-auto-configure { width: 100%; margin: 11px 0 0; color: #1d4ed8; border-color: #bfdbfe; background: #eff6ff; font-size: 11px; }
+.popup-auto-configure-message { margin: 6px 0 0; color: var(--muted); font-size: 10px; line-height: 1.4; }
+.popup-auto-configure-message[data-state="success"] { color: #166534; }
+.popup-auto-configure-message[data-state="error"] { color: #b91c1c; }
 .popup-debug { margin-bottom: 14px; padding: 11px; border: 1px solid var(--border); border-radius: 7px; background: var(--panel); }
 .popup-debug[data-enabled="true"] { border-color: color-mix(in srgb, #2563eb 45%, var(--border)); background: color-mix(in srgb, #dbeafe 28%, var(--panel)); }
 .popup-debug-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }

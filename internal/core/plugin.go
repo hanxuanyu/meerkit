@@ -27,6 +27,7 @@ type PluginInstallation struct {
 	SignerKeyID       string          `json:"signer_key_id,omitempty"`
 	SignerFingerprint string          `json:"signer_fingerprint,omitempty"`
 	Status            string          `json:"status"`
+	Online            bool            `json:"online"`
 	Error             string          `json:"error,omitempty"`
 	PackagePath       string          `json:"-"`
 	BinaryPath        string          `json:"-"`

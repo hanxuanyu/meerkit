@@ -117,7 +117,20 @@ func NewManager(database store.PluginRepository, registry *monitor.Registry, opt
 
 func (m *Manager) Root() string { return m.root }
 func (m *Manager) List(ctx context.Context) ([]core.PluginInstallation, error) {
-	return m.store.ListPlugins(ctx)
+	values, err := m.store.ListPlugins(ctx)
+	if err != nil {
+		return nil, err
+	}
+	m.mu.Lock()
+	active := make(map[string]string, len(m.processes))
+	for id, process := range m.processes {
+		active[id] = process.version
+	}
+	m.mu.Unlock()
+	for index := range values {
+		values[index].Online = values[index].Enabled && active[values[index].ID] == values[index].Version
+	}
+	return values, nil
 }
 
 func (m *Manager) UpdateLogConfig(ctx context.Context, level, format string) error {
@@ -155,6 +168,10 @@ func (m *Manager) Details(ctx context.Context, id, version string) (core.PluginD
 	if err != nil {
 		return core.PluginDetails{}, err
 	}
+	m.mu.Lock()
+	active := m.processes[id]
+	value.Online = value.Enabled && active != nil && active.version == value.Version
+	m.mu.Unlock()
 	descriptors := make([]core.ModuleDescriptor, 0, len(value.Modules))
 	for _, module := range value.Modules {
 		descriptor, descriptorErr := m.store.GetDescriptorSnapshot(ctx, module.Type, module.Version)

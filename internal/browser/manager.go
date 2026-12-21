@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/url"
 	"sort"
@@ -72,6 +73,7 @@ type pendingResponse struct {
 type agentConnection struct {
 	manager   *Manager
 	websocket *websocket.Conn
+	clientIP  string
 	infoMu    sync.RWMutex
 	info      AgentInfo
 	sendMu    sync.Mutex
@@ -197,8 +199,9 @@ func (m *Manager) HandleExtension(w http.ResponseWriter, request *http.Request) 
 		_ = connection.Close()
 		return
 	}
-	info := AgentInfo{ID: payload.ID, Name: payload.Name, Version: payload.Version, Protocol: hello.Protocol, Capabilities: payload.Capabilities, ConnectedAt: time.Now().UTC(), LastSeenAt: time.Now().UTC()}
-	agent := &agentConnection{manager: m, websocket: connection, info: info, pending: make(map[string]chan pendingResponse), chunks: make(map[string]*responseAssembly), done: make(chan struct{})}
+	now := time.Now().UTC()
+	info := AgentInfo{ID: payload.ID, Name: payload.Name, Version: payload.Version, Protocol: hello.Protocol, Capabilities: payload.Capabilities, ConnectedAt: now, LastSeenAt: now}
+	agent := &agentConnection{manager: m, websocket: connection, clientIP: ClientIP(request), info: info, pending: make(map[string]chan pendingResponse), chunks: make(map[string]*responseAssembly), done: make(chan struct{})}
 	if err := m.addAgent(agent); err != nil {
 		_ = connection.Close()
 		return
@@ -209,6 +212,7 @@ func (m *Manager) HandleExtension(w http.ResponseWriter, request *http.Request) 
 		agent.close(err)
 		return
 	}
+	m.publish(StreamEvent{Type: "browser.agent.status", AgentID: agent.info.ID, Payload: map[string]any{"status": "connected", "agent": info}})
 	go agent.pingLoop()
 	agent.readLoop()
 }
@@ -240,6 +244,10 @@ func (m *Manager) removeAgent(agent *agentConnection) {
 	m.removeCaptures(func(capture *captureSession) bool {
 		return capture.Session.Target.AgentID == agent.info.ID
 	}, "browser agent disconnected")
+	agent.infoMu.RLock()
+	info := agent.info
+	agent.infoMu.RUnlock()
+	m.publish(StreamEvent{Type: "browser.agent.status", AgentID: info.ID, Payload: map[string]any{"status": "disconnected", "agent": info}})
 	m.publish(StreamEvent{Type: "browser.targets.changed", AgentID: agent.info.ID, Payload: map[string]any{"available": false}})
 }
 
@@ -249,16 +257,91 @@ func (m *Manager) Agents() []AgentInfo {
 	result := make([]AgentInfo, 0, len(m.agents))
 	for _, agent := range m.agents {
 		agent.infoMu.RLock()
-		value := agent.info
+		result = append(result, agent.info)
 		agent.infoMu.RUnlock()
-		result = append(result, value)
 	}
 	sort.Slice(result, func(i, j int) bool { return result[i].ID < result[j].ID })
 	return result
 }
 
+// AgentsForClient returns connected agents with agents from the request's
+// source address first. This keeps a local browser extension as the default
+// when several agents are connected while preserving deterministic ordering.
+func (m *Manager) AgentsForClient(clientIP string) []AgentInfo {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	type entry struct {
+		info  AgentInfo
+		local bool
+	}
+	values := make([]entry, 0, len(m.agents))
+	for _, agent := range m.agents {
+		agent.infoMu.RLock()
+		value := agent.info
+		agent.infoMu.RUnlock()
+		values = append(values, entry{info: value, local: clientIP != "" && agent.clientIP == clientIP})
+	}
+	sort.Slice(values, func(i, j int) bool {
+		if values[i].local != values[j].local {
+			return values[i].local
+		}
+		if values[i].info.ConnectedAt.Equal(values[j].info.ConnectedAt) {
+			return values[i].info.ID < values[j].info.ID
+		}
+		return values[i].info.ConnectedAt.Before(values[j].info.ConnectedAt)
+	})
+	result := make([]AgentInfo, len(values))
+	for index, value := range values {
+		result[index] = value.info
+	}
+	return result
+}
+
+// AgentClientIP returns the normalized source address used by an agent's
+// WebSocket connection. It is intended for local-agent hints in the API.
+func (m *Manager) AgentClientIP(id string) string {
+	m.mu.RLock()
+	agent := m.agents[id]
+	m.mu.RUnlock()
+	if agent == nil {
+		return ""
+	}
+	return agent.clientIP
+}
+
+// ClientIP returns a normalized source IP for best-effort local-agent
+// matching. It only influences default agent selection and is not used for
+// authentication.
+func ClientIP(request *http.Request) string {
+	if request == nil {
+		return ""
+	}
+	for _, candidate := range strings.Split(request.Header.Get("X-Forwarded-For"), ",") {
+		if ip := net.ParseIP(strings.TrimSpace(candidate)); ip != nil {
+			return ip.String()
+		}
+	}
+	if ip := net.ParseIP(strings.TrimSpace(request.Header.Get("X-Real-IP"))); ip != nil {
+		return ip.String()
+	}
+	host, _, err := net.SplitHostPort(request.RemoteAddr)
+	if err == nil {
+		if ip := net.ParseIP(host); ip != nil {
+			return ip.String()
+		}
+	}
+	if ip := net.ParseIP(strings.TrimSpace(request.RemoteAddr)); ip != nil {
+		return ip.String()
+	}
+	return ""
+}
+
 func (m *Manager) sendCommand(ctx context.Context, agentID, command string, request, output any) error {
-	agent := m.selectAgent(agentID)
+	return m.sendCommandForClient(ctx, agentID, "", command, request, output)
+}
+
+func (m *Manager) sendCommandForClient(ctx context.Context, agentID, clientIP, command string, request, output any) error {
+	agent := m.selectAgent(agentID, clientIP)
 	if agent == nil {
 		if agentID != "" {
 			return fmt.Errorf("browser agent %q is not connected", agentID)
@@ -304,11 +387,17 @@ func (m *Manager) sendCommand(ctx context.Context, agentID, command string, requ
 }
 
 func (m *Manager) ExecuteAction(ctx context.Context, request sdk.BrowserActionRequest) (sdk.BrowserActionResult, error) {
+	return m.ExecuteActionForClient(ctx, "", request)
+}
+
+// ExecuteActionForClient uses the request source address when the action does
+// not specify an agent. Explicit agent IDs always take precedence.
+func (m *Manager) ExecuteActionForClient(ctx context.Context, clientIP string, request sdk.BrowserActionRequest) (sdk.BrowserActionResult, error) {
 	request = normalizeBrowserActionRequest(request)
 	if err := ValidateBrowserActionRequest(request); err != nil {
 		return sdk.BrowserActionResult{}, err
 	}
-	agent := m.selectAgent(request.Target.AgentID)
+	agent := m.selectAgent(request.Target.AgentID, clientIP)
 	if agent == nil {
 		return sdk.BrowserActionResult{}, errors.New("browser extension is not connected")
 	}
@@ -316,21 +405,29 @@ func (m *Manager) ExecuteAction(ctx context.Context, request sdk.BrowserActionRe
 		return sdk.BrowserActionResult{}, fmt.Errorf("browser agent %q does not support capability %q", agent.info.ID, actionCapability(request.Action.Type))
 	}
 	var result sdk.BrowserActionResult
-	err := m.sendCommand(ctx, request.Target.AgentID, "browser.action", request, &result)
+	err := m.sendCommandForClient(ctx, request.Target.AgentID, clientIP, "browser.action", request, &result)
 	return result, err
 }
 
 func (m *Manager) Targets(ctx context.Context, agentID string) (sdk.BrowserTargets, error) {
+	return m.TargetsForClient(ctx, agentID, "")
+}
+
+func (m *Manager) TargetsForClient(ctx context.Context, agentID, clientIP string) (sdk.BrowserTargets, error) {
 	var result sdk.BrowserTargets
-	err := m.sendCommand(ctx, agentID, "browser.targets", sdk.BrowserTarget{AgentID: agentID}, &result)
+	err := m.sendCommandForClient(ctx, agentID, clientIP, "browser.targets", sdk.BrowserTarget{AgentID: agentID}, &result)
 	return result, err
 }
 
 func (m *Manager) SelectorCandidates(ctx context.Context, request sdk.BrowserSelectorCandidatesRequest) (sdk.BrowserSelectorCandidates, error) {
+	return m.SelectorCandidatesForClient(ctx, "", request)
+}
+
+func (m *Manager) SelectorCandidatesForClient(ctx context.Context, clientIP string, request sdk.BrowserSelectorCandidatesRequest) (sdk.BrowserSelectorCandidates, error) {
 	if err := ValidateBrowserSelectorCandidatesRequest(request); err != nil {
 		return sdk.BrowserSelectorCandidates{}, err
 	}
-	agent := m.selectAgent(request.Target.AgentID)
+	agent := m.selectAgent(request.Target.AgentID, clientIP)
 	if agent == nil {
 		return sdk.BrowserSelectorCandidates{}, errors.New("browser extension is not connected")
 	}
@@ -338,7 +435,7 @@ func (m *Manager) SelectorCandidates(ctx context.Context, request sdk.BrowserSel
 		return sdk.BrowserSelectorCandidates{}, fmt.Errorf("browser agent %q does not support selector candidates", agent.info.ID)
 	}
 	var result sdk.BrowserSelectorCandidates
-	err := m.sendCommand(ctx, request.Target.AgentID, "browser.selector_candidates", request, &result)
+	err := m.sendCommandForClient(ctx, request.Target.AgentID, clientIP, "browser.selector_candidates", request, &result)
 	return result, err
 }
 
@@ -364,10 +461,18 @@ func ValidateBrowserSelectorCandidatesRequest(request sdk.BrowserSelectorCandida
 }
 
 func (m *Manager) StartNetworkCapture(ctx context.Context, request sdk.BrowserNetworkStartRequest) (sdk.BrowserNetworkSession, error) {
-	return m.startNetworkCapture(ctx, "", request)
+	return m.StartNetworkCaptureForClient(ctx, "", request)
+}
+
+func (m *Manager) StartNetworkCaptureForClient(ctx context.Context, clientIP string, request sdk.BrowserNetworkStartRequest) (sdk.BrowserNetworkSession, error) {
+	return m.startNetworkCaptureForClient(ctx, "", clientIP, request)
 }
 
 func (m *Manager) startNetworkCapture(ctx context.Context, owner string, request sdk.BrowserNetworkStartRequest) (sdk.BrowserNetworkSession, error) {
+	return m.startNetworkCaptureForClient(ctx, owner, "", request)
+}
+
+func (m *Manager) startNetworkCaptureForClient(ctx context.Context, owner, clientIP string, request sdk.BrowserNetworkStartRequest) (sdk.BrowserNetworkSession, error) {
 	if request.Target.TabID <= 0 {
 		return sdk.BrowserNetworkSession{}, errors.New("network capture requires tab_id")
 	}
@@ -387,7 +492,7 @@ func (m *Manager) startNetworkCapture(ctx context.Context, owner string, request
 	m.capturesMu.Lock()
 	m.captures[session.ID] = &captureSession{Session: session, Rules: request.Rules, Owner: owner}
 	m.capturesMu.Unlock()
-	if err := m.sendCommand(ctx, request.Target.AgentID, "browser.network.start", payload, &session); err != nil {
+	if err := m.sendCommandForClient(ctx, request.Target.AgentID, clientIP, "browser.network.start", payload, &session); err != nil {
 		m.capturesMu.Lock()
 		delete(m.captures, session.ID)
 		m.capturesMu.Unlock()
@@ -716,21 +821,46 @@ func (m *Manager) ServePluginBridge(ctx context.Context, pluginID string, conn g
 	}
 }
 
-func (m *Manager) selectAgent(id string) *agentConnection {
+func (m *Manager) selectAgent(id string, clientIPs ...string) *agentConnection {
+	clientIP := ""
+	if len(clientIPs) > 0 {
+		clientIP = clientIPs[0]
+	}
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	if id != "" {
 		return m.agents[id]
 	}
-	ids := make([]string, 0, len(m.agents))
-	for agentID := range m.agents {
-		ids = append(ids, agentID)
+	var matching, fallback *agentConnection
+	for _, candidate := range m.agents {
+		if fallback == nil || earlierAgent(candidate, fallback) {
+			fallback = candidate
+		}
+		if clientIP != "" && candidate.clientIP == clientIP {
+			if matching == nil || earlierAgent(candidate, matching) {
+				matching = candidate
+			}
+		}
 	}
-	sort.Strings(ids)
-	if len(ids) > 0 {
-		return m.agents[ids[0]]
+	if matching != nil {
+		return matching
 	}
-	return nil
+	return fallback
+}
+
+func earlierAgent(left, right *agentConnection) bool {
+	left.infoMu.RLock()
+	leftConnected := left.info.ConnectedAt
+	leftID := left.info.ID
+	left.infoMu.RUnlock()
+	right.infoMu.RLock()
+	rightConnected := right.info.ConnectedAt
+	rightID := right.info.ID
+	right.infoMu.RUnlock()
+	if leftConnected.Equal(rightConnected) {
+		return leftID < rightID
+	}
+	return leftConnected.Before(rightConnected)
 }
 
 func validAgentHello(payload helloPayload) bool {

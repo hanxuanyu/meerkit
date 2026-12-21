@@ -25,6 +25,8 @@ import { pathForRoute, routeFromPath } from "./routes";
 import { useMobileShell } from "./useMobileShell";
 import { useNotificationFeed } from "./useNotificationFeed";
 
+const MCPDocsPage = React.lazy(() => import("../pages/MCPDocsPage").then(({ MCPDocsPage: Page }) => ({ default: Page })));
+
 const initialRoute = routeFromPath(window.location.pathname);
 
 export function App() {
@@ -36,6 +38,8 @@ export function App() {
   const tabRouteStateRef = useRef(new Map([[initialRoute.page, { recordID: initialRoute.recordID, notificationID: initialRoute.notificationID }]]));
   const { sidebarCollapsed, mobileSidebarOpen, mobileTopbarHidden, toggleNavigation, closeMobileSidebar, resetMobileNavigation } = useMobileShell();
   const [modules, setModules] = useState([]);
+  const [plugins, setPlugins] = useState([]);
+  const [browserStatus, setBrowserStatus] = useState(null);
   const [notifiers, setNotifiers] = useState([]);
   const [monitors, setMonitors] = useState([]);
   const [channels, setChannels] = useState([]);
@@ -75,13 +79,15 @@ export function App() {
   const refresh = useCallback(async () => {
     setLoading(true);
     try {
-      const [moduleResponse, notifierResponse, monitorResponse, channelResponse] = await Promise.all([
-        api("/api/v1/modules"), api("/api/v1/notifiers"), api("/api/v1/monitors?page=1&page_size=100"), api("/api/v1/notification-channels")
+      const [moduleResponse, notifierResponse, monitorResponse, channelResponse, pluginResponse, browserResponse] = await Promise.all([
+        api("/api/v1/modules"), api("/api/v1/notifiers"), api("/api/v1/monitors?page=1&page_size=100"), api("/api/v1/notification-channels"), api("/api/v1/plugins?page=1&page_size=100"), api("/api/v1/browser")
       ]);
       setModules(moduleResponse?.items || []);
       setNotifiers(notifierResponse?.items || []);
       setMonitors(monitorResponse?.items || []);
       setChannels(channelResponse?.items || []);
+      setPlugins(pluginResponse?.items || []);
+      setBrowserStatus(browserResponse || null);
     } catch (error) {
       notify(error.message, "error");
     } finally {
@@ -91,6 +97,28 @@ export function App() {
   }, [notify]);
 
   useEffect(() => { void refresh(); void refreshInboxSummary(); }, [refresh, refreshInboxSummary]);
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      api("/api/v1/plugins?page=1&page_size=100").then((value) => setPlugins(value?.items || [])).catch(() => {});
+    }, 10000);
+    return () => window.clearInterval(timer);
+  }, []);
+  useEffect(() => {
+    let active = true;
+    let socket;
+    const updateBrowserStatus = () => api("/api/v1/browser").then((value) => { if (active) setBrowserStatus(value || null); }).catch(() => {});
+    socket = new WebSocket(`${window.location.protocol === "https:" ? "wss:" : "ws:"}//${window.location.host}/api/v1/browser/debug/ws`);
+    socket.onmessage = (event) => {
+      try {
+        const value = JSON.parse(event.data);
+        if (value.type === "browser.agent.status") updateBrowserStatus();
+      } catch {
+        // Polling remains the fallback for malformed events.
+      }
+    };
+    const timer = window.setInterval(updateBrowserStatus, 5000);
+    return () => { active = false; window.clearInterval(timer); socket?.close(); };
+  }, []);
 
   const activateRoute = useCallback((page, { replace = false, recordID, notificationID } = {}) => {
     const savedRoute = tabRouteStateRef.current.get(page) || {};
@@ -316,7 +344,7 @@ export function App() {
   }, [notify, refresh, togglingChannelId]);
 
   const renderPage = (pageKey) => pageKey === "overview"
-    ? <OverviewPage monitors={monitors} modules={modules} channels={channels} recentNotifications={recentNotifications} unreadCount={unreadCount} loading={loading} onCreate={openCreateMonitor} onOpenMonitor={openRecords} onOpenMonitors={() => navigate("monitors")} onOpenInbox={() => navigate("inbox")} onOpenNotification={openNotification} />
+    ? <OverviewPage monitors={monitors} modules={modules} plugins={plugins} browserAgents={browserStatus?.connected_agents || []} localAgentIDs={browserStatus?.local_agent_ids || []} channels={channels} recentNotifications={recentNotifications} unreadCount={unreadCount} loading={loading} onCreate={openCreateMonitor} onOpenMonitor={openRecords} onOpenMonitors={() => navigate("monitors")} onOpenPlugins={() => navigate("plugins")} onOpenBrowser={() => navigate("browser")} onOpenInbox={() => navigate("inbox")} onOpenNotification={openNotification} />
     : pageKey === "monitors"
       ? <MonitorsPage modules={modules} onCreate={openCreateMonitor} onEdit={openEditMonitor} onDuplicate={openDuplicateMonitor} onRun={runMonitor} onDelete={deleteMonitor} onViewRecords={openRecords} onToggleEnabled={toggleMonitorEnabled} togglingMonitorId={togglingMonitorId} onRefresh={refresh} refreshVersion={refreshVersion} />
       : pageKey === "statusBoard"
@@ -331,6 +359,8 @@ export function App() {
           ? <BrowserDebugPage />
         : pageKey === "browser"
           ? <BrowserPage />
+        : pageKey === "mcpDocs"
+          ? <React.Suspense fallback={<div className="records-empty">正在加载 MCP 文档...</div>}><MCPDocsPage /></React.Suspense>
         : pageKey === "logs"
           ? <SystemLogsPage />
         : pageKey.startsWith("monitor-details:")

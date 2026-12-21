@@ -34,11 +34,22 @@ func (a *APIServer) getBrowserStatus(c *gin.Context) {
 		return
 	}
 	c.Header("Cache-Control", "no-store")
+	clientIP := browser.ClientIP(c.Request)
+	agents := a.browser.AgentsForClient(clientIP)
+	localAgentIDs := make([]string, 0, len(agents))
+	if clientIP != "" {
+		for _, agent := range agents {
+			if a.browser.AgentClientIP(agent.ID) == clientIP {
+				localAgentIDs = append(localAgentIDs, agent.ID)
+			}
+		}
+	}
 	writeJSON(c.Writer, http.StatusOK, map[string]any{
 		"protocol":         browser.ProtocolVersion,
 		"websocket_path":   browser.ExtensionWebSocketPath,
 		"pairing_token":    a.browser.PairingToken(),
-		"connected_agents": a.browser.Agents(),
+		"connected_agents": agents,
+		"local_agent_ids":  localAgentIDs,
 	})
 }
 
@@ -83,7 +94,7 @@ func (a *APIServer) browserAction(c *gin.Context) {
 	request.TimeoutMS = int(timeout.Milliseconds())
 	ctx, cancel := context.WithTimeout(c.Request.Context(), timeout+5*time.Second)
 	defer cancel()
-	result, err := a.browser.ExecuteAction(ctx, request)
+	result, err := a.browser.ExecuteActionForClient(ctx, browser.ClientIP(c.Request), request)
 	if err != nil {
 		status := http.StatusBadRequest
 		code := "browser_action_failed"
@@ -104,7 +115,7 @@ func (a *APIServer) browserTargets(c *gin.Context) {
 		writeError(c.Writer, http.StatusServiceUnavailable, "browser_unavailable", "browser manager is unavailable")
 		return
 	}
-	result, err := a.browser.Targets(c.Request.Context(), c.Query("agent_id"))
+	result, err := a.browser.TargetsForClient(c.Request.Context(), c.Query("agent_id"), browser.ClientIP(c.Request))
 	if err != nil {
 		writeError(c.Writer, http.StatusServiceUnavailable, "browser_targets_failed", err.Error())
 		return
@@ -124,7 +135,7 @@ func (a *APIServer) browserSelectorCandidates(c *gin.Context) {
 	}
 	ctx, cancel := context.WithTimeout(c.Request.Context(), browserSelectorCandidatesTimeout)
 	defer cancel()
-	result, err := a.browser.SelectorCandidates(ctx, request)
+	result, err := a.browser.SelectorCandidatesForClient(ctx, browser.ClientIP(c.Request), request)
 	if err != nil {
 		status := http.StatusBadRequest
 		code := "browser_selector_candidates_failed"
@@ -150,7 +161,7 @@ func (a *APIServer) startBrowserCapture(c *gin.Context) {
 		writeError(c.Writer, http.StatusBadRequest, "invalid_json", err.Error())
 		return
 	}
-	result, err := a.browser.StartNetworkCapture(c.Request.Context(), request)
+	result, err := a.browser.StartNetworkCaptureForClient(c.Request.Context(), browser.ClientIP(c.Request), request)
 	if err != nil {
 		writeError(c.Writer, http.StatusBadRequest, "browser_capture_failed", err.Error())
 		return

@@ -1,5 +1,5 @@
 import React from "react";
-import { Bell, CalendarClock, CheckCircle2, ChevronRight, CircleDashed, CircleOff, Eye, Inbox, Layers3, PlugZap, Plus, Radio, TriangleAlert, XCircle } from "lucide-react";
+import { Bell, CalendarClock, CheckCircle2, ChevronRight, CircleDashed, CircleOff, Eye, Inbox, Laptop, Layers3, PackageOpen, PlugZap, Plus, Radio, TriangleAlert, Wifi, XCircle } from "lucide-react";
 import { PageHeader } from "../components/layout/PageHeader";
 import { Badge } from "../components/ui/Badge";
 import { Button } from "../components/ui/Button";
@@ -19,7 +19,7 @@ const statusDefinitions = {
   disabled: { label: "已停用", tone: "muted", icon: CircleOff }
 };
 
-export function OverviewPage({ monitors = [], modules = [], channels = [], recentNotifications = [], unreadCount = 0, loading, onCreate, onOpenMonitor, onOpenMonitors, onOpenInbox, onOpenNotification }) {
+export function OverviewPage({ monitors = [], modules = [], plugins = [], browserAgents = [], localAgentIDs = [], channels = [], recentNotifications = [], unreadCount = 0, loading, onCreate, onOpenMonitor, onOpenMonitors, onOpenPlugins, onOpenBrowser, onOpenInbox, onOpenNotification }) {
   const monitorSummary = summarizeMonitors(monitors);
   const recentRuns = monitors
     .filter((monitor) => monitor.runtime_state?.last_run_at || monitor.runtime_state?.last_summary)
@@ -31,6 +31,8 @@ export function OverviewPage({ monitors = [], modules = [], channels = [], recen
     .slice(0, 5);
   const moduleRows = summarizeModules(monitors, modules);
   const enabledChannels = channels.filter((channel) => channel.enabled).length;
+  const pluginSummary = summarizePlugins(plugins);
+  const browserSummary = summarizeBrowserAgents(browserAgents, localAgentIDs);
 
   return <div className="page-stack overview-page">
     <PageHeader
@@ -45,6 +47,20 @@ export function OverviewPage({ monitors = [], modules = [], channels = [], recen
       <StatCard label="运行正常" value={loading ? "—" : monitorSummary.healthy} hint={loading ? "正在读取执行结果" : `${percentage(monitorSummary.successful, monitorSummary.runnable)}% 可运行监控最近一次成功`} icon={CheckCircle2} />
       <StatCard label="需要关注" value={loading ? "—" : monitorSummary.attention} hint={loading ? "正在检查异常状态" : `${monitorSummary.triggered} 个触发 · ${monitorSummary.failed} 个失败 · ${monitorSummary.unavailable} 个插件不可用`} icon={TriangleAlert} tone={monitorSummary.attention ? "warning" : "neutral"} />
       <StatCard label="通知渠道" value={loading ? "—" : enabledChannels} hint={loading ? "正在读取通知配置" : `${channels.length} 个已配置 · ${unreadCount} 条未读通知`} icon={Bell} />
+    </div>
+
+    <div className="overview-ops-grid">
+      <Card className="overview-panel overview-plugins-panel">
+        <SectionHeader title="插件连接" description="已安装插件的运行与在线状态。" action={<Button variant="ghost" onClick={onOpenPlugins}>插件管理<ChevronRight size={15} /></Button>} />
+        <div className="overview-plugin-summary"><span><strong>{pluginSummary.online}</strong><small>在线</small></span><span><strong>{pluginSummary.offline}</strong><small>离线</small></span><span><strong>{pluginSummary.degraded}</strong><small>异常</small></span><span><strong>{pluginSummary.disabled}</strong><small>已禁用</small></span></div>
+        {plugins.length ? <div className="overview-plugin-list">{plugins.slice(0, 5).map((plugin) => <PluginStatusRow key={`${plugin.id}@${plugin.version}`} plugin={plugin} />)}</div> : <div className="overview-empty"><PackageOpen size={18} /><span>暂无已安装插件。</span></div>}
+      </Card>
+
+      <Card className="overview-panel overview-browser-panel">
+        <SectionHeader title="浏览器连接" description="浏览器扩展的在线节点与最近心跳。" action={<Button variant="ghost" onClick={onOpenBrowser}>浏览器管理<ChevronRight size={15} /></Button>} />
+        <div className="overview-browser-summary"><span><strong>{browserSummary.online}</strong><small>在线节点</small></span><span><strong>{browserSummary.capabilities}</strong><small>浏览器能力</small></span><span><strong>{browserSummary.local}</strong><small>本机节点</small></span></div>
+        {browserAgents.length ? <div className="overview-browser-list">{browserAgents.slice(0, 4).map((agent) => <BrowserAgentStatusRow key={agent.id} agent={agent} local={localAgentIDs.includes(agent.id)} />)}</div> : <div className="overview-empty"><Laptop size={18} /><span>暂无已连接的浏览器执行节点。</span></div>}
+      </Card>
     </div>
 
     <div className="overview-primary-grid">
@@ -113,6 +129,42 @@ function ExecutionSummaryRow({ monitor, descriptor, onOpen }) {
 function MonitorStatusBadge({ monitor }) {
   const status = monitorStatus(monitor);
   return <Badge tone={statusDefinitions[status].tone}>{statusDefinitions[status].label}</Badge>;
+}
+
+function PluginStatusRow({ plugin }) {
+  const state = plugin.enabled ? (plugin.online ? "online" : plugin.status === "degraded" ? "degraded" : "offline") : "disabled";
+  const labels = { online: "在线", offline: "离线", degraded: "异常", disabled: "已禁用" };
+  const tones = { online: "success", offline: "warning", degraded: "danger", disabled: "muted" };
+  return <div className="overview-plugin-row"><span className={`overview-plugin-dot overview-plugin-${state}`} /><span className="overview-plugin-identity"><strong>{plugin.name || plugin.id}</strong><small>{plugin.id} · v{plugin.version}</small>{plugin.error && <small className="overview-plugin-error" title={plugin.error}>{plugin.error}</small>}</span><Badge tone={tones[state]}>{labels[state]}</Badge></div>;
+}
+
+function BrowserAgentStatusRow({ agent, local }) {
+  return <div className="overview-browser-row"><span className="overview-browser-agent-icon"><Laptop size={14} /></span><span className="overview-browser-identity"><strong>{agent.name || agent.id}</strong><small>{agent.version ? `扩展 v${agent.version}` : "版本未知"} · {agent.capabilities?.length || 0} 项能力</small></span><span className="overview-browser-seen"><strong>{formatRelativeTime(agent.last_seen_at)}</strong><small>{local ? "本机" : "远程"}</small></span><Badge tone="success"><Wifi size={9} />在线</Badge></div>;
+}
+
+function summarizePlugins(plugins) {
+  const summary = { online: 0, offline: 0, degraded: 0, disabled: 0 };
+  plugins.forEach((plugin) => {
+    if (!plugin.enabled) summary.disabled += 1;
+    else if (plugin.online) summary.online += 1;
+    else if (plugin.status === "degraded") summary.degraded += 1;
+    else summary.offline += 1;
+  });
+  return summary;
+}
+
+function summarizeBrowserAgents(agents, localAgentIDs) {
+  return { online: agents.length, capabilities: agents.reduce((total, agent) => total + (agent.capabilities?.length || 0), 0), local: agents.filter((agent) => localAgentIDs.includes(agent.id)).length };
+}
+
+function formatRelativeTime(value) {
+  if (!value) return "无心跳";
+  const seconds = Math.max(0, Math.floor((Date.now() - new Date(value).getTime()) / 1000));
+  if (!Number.isFinite(seconds)) return "无心跳";
+  if (seconds < 10) return "刚刚";
+  if (seconds < 60) return `${seconds} 秒前`;
+  if (seconds < 3600) return `${Math.floor(seconds / 60)} 分钟前`;
+  return formatDate(value);
 }
 
 function summarizeMonitors(monitors) {

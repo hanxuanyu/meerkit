@@ -33,6 +33,7 @@ export function BrowserSettings() {
 
   useEffect(() => {
     let active = true;
+    let socket;
     const refresh = async (quiet) => {
       if (!active || document.visibilityState !== "visible") return;
       await load({ quiet });
@@ -43,15 +44,27 @@ export function BrowserSettings() {
       if (document.visibilityState === "visible") void refresh(true);
     };
     document.addEventListener("visibilitychange", onVisibilityChange);
+    const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
+    socket = new WebSocket(`${protocol}//${window.location.host}/api/v1/browser/debug/ws`);
+    socket.onmessage = (event) => {
+      try {
+        const value = JSON.parse(event.data);
+        if (value.type === "browser.agent.status") void load({ quiet: true });
+      } catch {
+        // Ignore malformed debug events. Polling remains the fallback.
+      }
+    };
     return () => {
       active = false;
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", onVisibilityChange);
+      socket?.close();
     };
   }, [load]);
 
   const websocketURL = useMemo(() => buildWebSocketURL(status?.websocket_path), [status?.websocket_path]);
   const agents = status?.connected_agents || [];
+  const localAgentIDs = new Set(status?.local_agent_ids || []);
 
   const copy = async (key, value) => {
     try {
@@ -92,7 +105,7 @@ export function BrowserSettings() {
         </section>
         <section className="browser-agents-panel">
           <div className="browser-settings-subheading"><div><strong>在线节点</strong><span>{agents.length ? "自动刷新连接与心跳状态" : "扩展连接后将在此显示"}</span></div></div>
-          {loading && !status ? <div className="browser-agent-empty"><RefreshCw className="spin" size={16} />正在加载浏览器节点...</div> : agents.length ? <div className="browser-agent-list">{agents.map((agent) => <BrowserAgent key={agent.id} agent={agent} />)}</div> : <div className="browser-agent-empty"><Unplug size={17} />暂无已连接的浏览器执行节点</div>}
+          {loading && !status ? <div className="browser-agent-empty"><RefreshCw className="spin" size={16} />正在加载浏览器节点...</div> : agents.length ? <div className="browser-agent-list">{agents.map((agent) => <BrowserAgent key={agent.id} agent={agent} local={localAgentIDs.has(agent.id)} />)}</div> : <div className="browser-agent-empty"><Unplug size={17} />暂无已连接的浏览器执行节点</div>}
         </section>
       </div>
     </section>
@@ -105,11 +118,11 @@ export function BrowserSettings() {
   </>;
 }
 
-function BrowserAgent({ agent }) {
+function BrowserAgent({ agent, local }) {
   const capabilities = agent.capabilities || [];
   return <article className="browser-agent-row">
     <span className="browser-agent-icon"><Laptop size={16} /></span>
-    <div className="browser-agent-copy"><div><strong title={agent.name}>{agent.name || "未命名节点"}</strong><Badge tone="success"><Wifi size={10} />在线</Badge></div><code title={agent.id}>{agent.id}</code></div>
+    <div className="browser-agent-copy"><div><strong title={agent.name}>{agent.name || "未命名节点"}</strong><Badge tone="success"><Wifi size={10} />在线</Badge>{local && <Badge tone="info">本机</Badge>}</div><code title={agent.id}>{agent.id}</code></div>
     <div className="browser-agent-version"><span>扩展版本</span><strong>{agent.version || "-"}</strong></div>
     <div className="browser-agent-capabilities"><span>能力</span><strong>{capabilities.length}</strong><small title={capabilities.join(", ")}>{capabilities.join(" · ") || "-"}</small></div>
     <div className="browser-agent-seen"><span>最近心跳</span><strong>{formatRelativeTime(agent.last_seen_at)}</strong><small>{formatDateTime(agent.connected_at)} 接入</small></div>

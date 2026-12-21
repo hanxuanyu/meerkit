@@ -66,6 +66,8 @@ Meerkit 管理 API 前缀为 `/api/v1`，请求与响应默认使用 JSON。该 
 | POST | `/auth/tokens/:id/restore` | 恢复已撤销 token |
 | DELETE | `/auth/tokens/:id` | 撤销 token |
 | DELETE | `/auth/tokens/:id/permanent` | 永久删除 token，不可恢复 |
+| GET | `/mcp/tools` | 返回当前 MCP 工具目录、参数 Schema 和服务开关状态 |
+| POST / DELETE | `/mcp/debug` | 复用当前管理员登录会话的 MCP 调试传输，仅供控制台使用 |
 
 Token 列表默认按创建时间倒序返回分页结果。`q` 会匹配名称、类型、作用域和 token 提示；`page` 从 1 开始，`page_size` 支持 `10`、`20`、`50`、`100`，不合法值会回退到 20。响应包含 `items`、`page`、`page_size`、`total` 和 `total_pages`。
 
@@ -170,6 +172,7 @@ Token 列表默认按创建时间倒序返回分页结果。`q` 会匹配名称�
 | GET SSE | `/plugins/:id/:version/logs/stream` | 日志快照流 |
 
 插件列表查询：`page`、`page_size`、`q`、`status`、`trust_state`。
+每个插件项包含运行时 `online` 字段，用于区分数据库中的启用状态和当前活动进程状态。
 
 ## 浏览器自动化
 
@@ -179,7 +182,7 @@ MCP 不是 `/api/v1` 管理 API 的包装。它直接复用 `BrowserManager`、A
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET | `/browser` | 协议版本、扩展 WebSocket 路径、配对令牌和在线 Agent |
+| GET | `/browser` | 协议版本、扩展 WebSocket 路径、配对令牌、在线 Agent 和按请求来源识别的 `local_agent_ids` |
 | POST | `/browser/pairing-token/rotate` | 生成新令牌并断开全部 Agent |
 | GET | `/browser/targets?agent_id=...` | 查询 Agent 的窗口、标签页和分组 |
 | GET | `/browser/actions` | 获取后端 Action Catalog |
@@ -187,7 +190,7 @@ MCP 不是 `/api/v1` 管理 API 的包装。它直接复用 `BrowserManager`、A
 | POST | `/browser/selector-candidates` | 从目标标签页读取有界 CSS Selector 候选 |
 | POST | `/browser/network-captures` | 启动独立网络捕获会话 |
 | POST | `/browser/network-captures/:id/stop` | 停止捕获并返回缓存事件 |
-| GET WebSocket | `/browser/debug/ws` | 调试页目标变化、网络事件和捕获状态 |
+| GET WebSocket | `/browser/debug/ws` | 调试页目标变化、Agent 在线状态、网络事件和捕获状态 |
 | GET WebSocket | `/browser/extension/ws` | Chrome 扩展执行通道；首帧配对鉴权 |
 
 目标查询响应：
