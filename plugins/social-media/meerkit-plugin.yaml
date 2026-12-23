@@ -1,0 +1,21 @@
+# yaml-language-server: $schema=../manifest.schema.json
+schema_version: 1
+id: meerkit.social-media
+name: Social Media Monitor
+version: 0.2.0
+vendor: Meerkit
+desp: 通过已登录的浏览器按平台采集粉丝数、作品总数和累计获赞，保留缩略数值的展示精度。
+url: https://github.com/hanxuanyu/meerkit
+protocol:
+  min: 1
+  max: 1
+modules:
+  - type: social-media-douyin
+    name: 抖音账号数据
+    version: "1"
+    config_version: "1"
+    result_schema_version: "1"
+runtime:
+  mode: direct
+  args: []
+artifacts: []

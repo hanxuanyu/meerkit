@@ -18,7 +18,7 @@ func (s *Store) CreateStatusBoardItem(ctx context.Context, item core.StatusBoard
 func (s *Store) UpdateStatusBoardItem(ctx context.Context, item core.StatusBoardItem) error {
 	model := statusBoardItemFromDomain(item)
 	_, err := s.orm.NewUpdate().Model(model).
-		Column("name", "monitor_id", "enabled", "source_json", "invert", "thresholds_json", "history_limit", "trend_rules_json", "notification_channel_ids_json", "runtime_state_json", "updated_at").
+		Column("name", "monitor_id", "enabled", "source_json", "invert", "thresholds_json", "history_limit", "visualization_json", "trend_rules_json", "notification_channel_ids_json", "runtime_state_json", "updated_at").
 		WherePK().Exec(ctx)
 	return err
 }
@@ -75,13 +75,22 @@ func statusBoardItemFromDomain(item core.StatusBoardItem) *statusBoardItemModel 
 	return &statusBoardItemModel{
 		ID: item.ID, Name: item.Name, MonitorID: item.MonitorID, Enabled: item.Enabled,
 		SourceJSON: jsonString(item.Source), Invert: item.Invert, ThresholdsJSON: jsonString(item.Thresholds), HistoryLimit: item.HistoryLimit,
-		TrendRulesJSON: jsonString(item.TrendRules), NotificationChannelIDsJSON: jsonString(item.NotificationChannelIDs), RuntimeStateJSON: jsonString(item.RuntimeState),
+		VisualizationJSON: jsonString(item.Visualization),
+		TrendRulesJSON:    jsonString(item.TrendRules), NotificationChannelIDsJSON: jsonString(item.NotificationChannelIDs), RuntimeStateJSON: jsonString(item.RuntimeState),
 		CreatedAt: timestamp(item.CreatedAt), UpdatedAt: timestamp(item.UpdatedAt),
 	}
 }
 
 func statusBoardItemToDomain(model *statusBoardItemModel) (core.StatusBoardItem, error) {
 	item := core.StatusBoardItem{ID: model.ID, Name: model.Name, MonitorID: model.MonitorID, Enabled: model.Enabled, Invert: model.Invert, HistoryLimit: model.HistoryLimit}
+	if model.VisualizationJSON != "" {
+		if err := json.Unmarshal([]byte(model.VisualizationJSON), &item.Visualization); err != nil {
+			return item, err
+		}
+	}
+	if item.Visualization.Type == "" {
+		item.Visualization.Type = "status"
+	}
 	if err := json.Unmarshal([]byte(model.SourceJSON), &item.Source); err != nil {
 		return item, err
 	}

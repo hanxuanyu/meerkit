@@ -400,10 +400,11 @@ func (m *Manager) Enable(ctx context.Context, id, version string, allowUnverifie
 		m.logger.Info("plugin health check passed", "plugin_id", id, "version", installation.Version)
 	}
 	if m.browserManager != nil {
-		var bridgeCtx context.Context
-		bridgeCtx, bridgeCancel = context.WithCancel(context.Background())
+		bridgeCtx, cancelBridge := context.WithCancel(context.Background())
+		bridgeCancel = cancelBridge
 		bridgeReady := make(chan error, 1)
 		go func() {
+			defer cancelBridge()
 			if err := m.browserManager.ServePluginBridge(bridgeCtx, id, grpcClient.Conn, bridgeReady); err != nil && !errors.Is(err, context.Canceled) && m.logger != nil {
 				m.logger.Warn("plugin browser bridge stopped", "plugin_id", id, "error", err)
 			}
@@ -495,6 +496,9 @@ func (m *Manager) Enable(ctx context.Context, id, version string, allowUnverifie
 	if previous != nil {
 		previous.gate.Stop()
 		previous.gate.Wait()
+		if previous.bridgeCancel != nil {
+			previous.bridgeCancel()
+		}
 		previous.client.Kill()
 		if previous.logFile != nil {
 			_ = previous.logFile.Close()

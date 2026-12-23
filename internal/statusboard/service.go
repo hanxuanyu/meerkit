@@ -71,6 +71,10 @@ func (s *Service) Sources(ctx context.Context, monitorID string) (Sources, error
 	if err != nil {
 		return Sources{}, err
 	}
+	return s.monitorSources(ctx, value)
+}
+
+func (s *Service) monitorSources(ctx context.Context, value core.Monitor) (Sources, error) {
 	descriptor, err := s.descriptor(ctx, value)
 	if err != nil {
 		return Sources{}, err
@@ -150,6 +154,9 @@ func (s *Service) NormalizeAndValidate(ctx context.Context, item *core.StatusBoa
 	default:
 		return errors.New("不支持的数据来源")
 	}
+	if err := NormalizeVisualization(item); err != nil {
+		return err
+	}
 	if item.Source.ValueType == core.StatusValueNumber {
 		if len(item.Thresholds) == 0 {
 			item.Thresholds = []core.StatusThreshold{{Level: core.StatusLevelSuccess, Label: "正常"}}
@@ -217,6 +224,17 @@ func (s *Service) inferValueType(ctx context.Context, item core.StatusBoardItem)
 }
 
 func (s *Service) Snapshot(ctx context.Context) (core.StatusBoardSnapshot, error) {
+	return s.SnapshotWindow(ctx, nil, nil)
+}
+
+// SnapshotWindow applies the requested time interval before sampling. An optional
+// share scope is enforced before querying records to avoid loading other items.
+func (s *Service) SnapshotWindow(ctx context.Context, window *core.StatusBoardWindow, scope *core.StatusBoardShare) (core.StatusBoardSnapshot, error) {
+	if window != nil {
+		if window.From.IsZero() || !window.To.After(window.From) || window.To.Sub(window.From) > 90*24*time.Hour || window.MaxPoints < 20 || window.MaxPoints > 1000 {
+			return core.StatusBoardSnapshot{}, errors.New("看板时间范围或采样上限无效")
+		}
+	}
 	items, err := s.store.ListStatusBoardItems(ctx)
 	if err != nil {
 		return core.StatusBoardSnapshot{}, err
@@ -230,7 +248,25 @@ func (s *Service) Snapshot(ctx context.Context) (core.StatusBoardSnapshot, error
 		monitorMap[value.ID] = value
 	}
 	groups := map[string]*core.StatusBoardGroup{}
+	type history struct {
+		records []core.MonitorRecord
+		total   int
+	}
+	cache := map[string]history{}
+	sources := map[string]Sources{}
 	for _, item := range items {
+		if scope != nil {
+			allowed := false
+			for _, id := range scope.MonitorIDs {
+				allowed = allowed || id == item.MonitorID
+			}
+			for _, id := range scope.ItemIDs {
+				allowed = allowed || id == item.ID
+			}
+			if !allowed {
+				continue
+			}
+		}
 		monitorValue, ok := monitorMap[item.MonitorID]
 		if !ok {
 			continue
@@ -239,25 +275,64 @@ func (s *Service) Snapshot(ctx context.Context) (core.StatusBoardSnapshot, error
 		if group == nil {
 			group = &core.StatusBoardGroup{Monitor: monitorValue, Items: []core.StatusBoardItemView{}}
 			groups[item.MonitorID] = group
+			sources[item.MonitorID], _ = s.monitorSources(ctx, monitorValue)
 		}
-		records, loadErr := s.store.ListRecords(ctx, item.MonitorID, item.HistoryLimit)
-		if loadErr != nil {
-			return core.StatusBoardSnapshot{}, loadErr
+		key := fmt.Sprintf("%s:%d", item.MonitorID, item.HistoryLimit)
+		if window != nil {
+			key = item.MonitorID
 		}
-		reverseRecords(records)
-		samples := BuildSamples(item, records)
-		view := core.StatusBoardItemView{StatusBoardItem: item, SourceLabel: s.sourceLabel(ctx, item), Samples: samples}
+		loaded, cached := cache[key]
+		if !cached {
+			var loadErr error
+			if window == nil {
+				loaded.records, loadErr = s.store.ListRecords(ctx, item.MonitorID, item.HistoryLimit)
+				reverseRecords(loaded.records)
+				loaded.total = len(loaded.records)
+			} else {
+				loaded.records, loaded.total, loadErr = s.store.ListStatusBoardHistory(ctx, item.MonitorID, window.From, window.To, window.MaxPoints)
+			}
+			if loadErr != nil {
+				return core.StatusBoardSnapshot{}, loadErr
+			}
+			cache[key] = loaded
+		}
+		samples := BuildSamples(item, loaded.records)
+		if item.Visualization.Type == "" {
+			item.Visualization.Type = "status"
+		}
+		label, unit := sourceDetails(sources[item.MonitorID], item)
+		view := core.StatusBoardItemView{
+			StatusBoardItem: item, SourceLabel: label, Unit: unit,
+			Samples: samples, SampleCount: loaded.total, Sampled: loaded.total > len(samples),
+		}
 		if len(samples) > 0 {
 			view.Current = &samples[len(samples)-1]
 		}
 		group.Items = append(group.Items, view)
 	}
-	result := core.StatusBoardSnapshot{Groups: make([]core.StatusBoardGroup, 0, len(groups))}
+	result := core.StatusBoardSnapshot{Groups: make([]core.StatusBoardGroup, 0, len(groups)), Window: window}
 	for _, group := range groups {
 		result.Groups = append(result.Groups, *group)
 	}
 	sort.Slice(result.Groups, func(i, j int) bool { return result.Groups[i].Monitor.Name < result.Groups[j].Monitor.Name })
 	return result, nil
+}
+
+func NormalizeVisualization(item *core.StatusBoardItem) error {
+	if item.Visualization.Type == "" {
+		item.Visualization.Type = "status"
+	}
+	switch item.Visualization.Type {
+	case "status", "stat":
+		return nil
+	case "line", "area", "bar", "scatter":
+		if item.Source.ValueType != core.StatusValueNumber {
+			return errors.New("折线、面积、数值柱状和散点图仅支持数值来源")
+		}
+		return nil
+	default:
+		return errors.New("不支持的看板图表类型")
+	}
 }
 
 func (s *Service) EvaluateExecution(ctx context.Context, monitorValue core.Monitor, record core.MonitorRecord) (ExecutionEvaluation, error) {
@@ -384,18 +459,14 @@ func (s *Service) descriptor(ctx context.Context, value core.Monitor) (core.Modu
 	return s.store.GetDescriptorSnapshot(ctx, value.ModuleType, value.ModuleVersion)
 }
 
-func (s *Service) sourceLabel(ctx context.Context, item core.StatusBoardItem) string {
-	sources, err := s.Sources(ctx, item.MonitorID)
-	if err != nil {
-		return item.Source.Field
-	}
+func sourceDetails(sources Sources, item core.StatusBoardItem) (string, string) {
 	if item.Source.Kind == core.StatusSourceConditionOverall {
-		return "整体条件"
+		return "整体条件", ""
 	}
 	if item.Source.Kind == core.StatusSourceConditionRule {
 		for _, source := range sources.Conditions {
 			if source.ID == item.Source.RuleID {
-				return source.Label
+				return source.Label, ""
 			}
 		}
 	}
@@ -405,10 +476,10 @@ func (s *Service) sourceLabel(ctx context.Context, item core.StatusBoardItem) st
 			if item.Source.Path != "" {
 				label += " · " + item.Source.Path
 			}
-			return label
+			return label, source.Unit
 		}
 	}
-	return item.Source.Field
+	return item.Source.Field, ""
 }
 
 func reverseRecords(records []core.MonitorRecord) {

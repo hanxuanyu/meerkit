@@ -85,6 +85,7 @@ type StatusBoardItem struct {
 	Invert                 bool                   `json:"invert"`
 	Thresholds             []StatusThreshold      `json:"thresholds"`
 	HistoryLimit           int                    `json:"history_limit"`
+	Visualization          StatusVisualization    `json:"visualization"`
 	TrendRules             []TrendRule            `json:"trend_rules"`
 	NotificationChannelIDs []string               `json:"notification_channel_ids"`
 	RuntimeState           StatusItemRuntimeState `json:"runtime_state"`
@@ -92,17 +93,23 @@ type StatusBoardItem struct {
 	UpdatedAt              time.Time              `json:"updated_at"`
 }
 
+// StatusVisualization controls presentation independently of status evaluation.
+type StatusVisualization struct {
+	Type string `json:"type"`
+}
+
 type StatusSample struct {
-	RecordID  string    `json:"record_id"`
-	StartedAt time.Time `json:"started_at"`
-	RawValue  any       `json:"raw_value,omitempty"`
-	Display   string    `json:"display"`
-	State     string    `json:"state"`
-	Level     string    `json:"level"`
-	Color     string    `json:"color,omitempty"`
-	Label     string    `json:"label,omitempty"`
-	Height    float64   `json:"height"`
-	Numeric   *float64  `json:"numeric,omitempty"`
+	RecordID    string    `json:"record_id"`
+	StartedAt   time.Time `json:"started_at"`
+	RawValue    any       `json:"raw_value,omitempty"`
+	Display     string    `json:"display"`
+	State       string    `json:"state"`
+	Level       string    `json:"level"`
+	Color       string    `json:"color,omitempty"`
+	Label       string    `json:"label,omitempty"`
+	Height      float64   `json:"height"`
+	Numeric     *float64  `json:"numeric,omitempty"`
+	Approximate bool      `json:"approximate,omitempty"`
 }
 
 type StatusBoardItemView struct {
@@ -110,6 +117,9 @@ type StatusBoardItemView struct {
 	SourceLabel string         `json:"source_label"`
 	Samples     []StatusSample `json:"samples"`
 	Current     *StatusSample  `json:"current,omitempty"`
+	Unit        string         `json:"unit,omitempty"`
+	SampleCount int            `json:"sample_count"`
+	Sampled     bool           `json:"sampled"`
 }
 
 type StatusBoardGroup struct {
@@ -119,6 +129,13 @@ type StatusBoardGroup struct {
 
 type StatusBoardSnapshot struct {
 	Groups []StatusBoardGroup `json:"groups"`
+	Window *StatusBoardWindow `json:"window,omitempty"`
+}
+
+type StatusBoardWindow struct {
+	From      time.Time `json:"from"`
+	To        time.Time `json:"to"`
+	MaxPoints int       `json:"max_points"`
 }
 
 type StatusBoardShare struct {

@@ -14,6 +14,10 @@ import { IconButton } from "../components/ui/IconButton";
 import { StatusBoardDialog } from "../features/statusboard/StatusBoardDialog";
 import { StatusBoardShareDialog } from "../features/statusboard/StatusBoardShareDialog";
 
+import { StatusHistoryChart } from "../features/statusboard/StatusHistoryChart";
+import { StatusBoardRange } from "../features/statusboard/StatusBoardRange";
+import { statusBoardQuery } from "../features/statusboard/chartData";
+
 const levelLabels = { success: "正常", warning: "警告", failure: "失败", unknown: "未知" };
 const STATUS_BAR_WIDTH = 5;
 const STATUS_BAR_GAP = 3;
@@ -21,6 +25,8 @@ const STATUS_BAR_MIN_HEIGHT = 10;
 const STATUS_BAR_HEADROOM = 1.08;
 
 export function StatusBoardPage({ monitors, channels, refreshVersion = 0, onOpenExecution, notify }) {
+  const [range, setRange] = useState({ preset: "recent" });
+  const requestSequence = useRef(0);
   const [snapshot, setSnapshot] = useState({ groups: [] });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -30,19 +36,28 @@ export function StatusBoardPage({ monitors, channels, refreshVersion = 0, onOpen
   const [shareDialogOpen, setShareDialogOpen] = useState(false);
 
   const load = useCallback(async ({ quiet = false } = {}) => {
+    const sequence = ++requestSequence.current;
     if (!quiet) setLoading(true);
     setError("");
-    try { setSnapshot(await api("/api/v1/status-board")); }
-    catch (loadError) { setError(loadError.message); }
-    finally { if (!quiet) setLoading(false); }
-  }, []);
+    try {
+      const result = await api(`/api/v1/status-board${statusBoardQuery(range)}`);
+      if (sequence === requestSequence.current) setSnapshot(result);
+    }
+    catch (loadError) { if (sequence === requestSequence.current) setError(loadError.message); }
+    finally { if (sequence === requestSequence.current) setLoading(false); }
+  }, [range]);
 
-  useEffect(() => { void load(); }, [load, refreshVersion]);
-	const reportError = useCallback((message) => notify?.(message, "error"), [notify]);
+  useEffect(() => {
+    void load();
+    const timer = window.setInterval(() => { if (document.visibilityState === "visible") void load({ quiet: true }); }, 30000);
+    return () => { window.clearInterval(timer); requestSequence.current += 1; };
+  }, [load, refreshVersion]);
+  const reportError = useCallback((message) => notify?.(message, "error"), [notify]);
   useEffect(() => {
     let active = true;
     let socket;
     let retryTimer;
+    let reloadTimer;
     let delay = 1000;
     const connect = () => {
       if (!active) return;
@@ -52,10 +67,9 @@ export function StatusBoardPage({ monitors, channels, refreshVersion = 0, onOpen
       socket.onmessage = (message) => {
         try {
           const event = JSON.parse(message.data);
-          if (event.type === "record_created") {
-            setSnapshot((current) => appendStreamSamples(current, event));
-          } else if (event.type !== "connected") {
-            void load({ quiet: true });
+          if (event.type !== "connected") {
+            window.clearTimeout(reloadTimer);
+            reloadTimer = window.setTimeout(() => void load({ quiet: true }), 200);
           }
         } catch { void load({ quiet: true }); }
       };
@@ -67,7 +81,7 @@ export function StatusBoardPage({ monitors, channels, refreshVersion = 0, onOpen
       };
     };
     connect();
-    return () => { active = false; window.clearTimeout(retryTimer); socket?.close(); };
+    return () => { active = false; window.clearTimeout(retryTimer); window.clearTimeout(reloadTimer); socket?.close(); };
   }, [load]);
 
   const saved = () => {
@@ -91,7 +105,8 @@ export function StatusBoardPage({ monitors, channels, refreshVersion = 0, onOpen
 
   const itemCount = snapshot.groups.reduce((total, group) => total + group.items.length, 0);
   return <div className="page-stack status-board-page"><PageHeader eyebrow="STATUS BOARD" title="状态看板" description={`${snapshot.groups.length} 个监控分组 · ${itemCount} 个看板项`} /><div className="status-board-toolbar"><span><Activity size={15} />{snapshot.groups.length} 个分组 · {itemCount} 个看板项</span><div><Button size="sm" variant="outline" onClick={() => setShareDialogOpen(true)} disabled={!snapshot.groups.length}><Share2 size={14} />分享</Button><Button size="sm" onClick={() => setEditing(null)} disabled={!monitors.length}><Plus size={14} />添加看板项</Button></div></div>
-    {loading ? <div className="records-empty">正在加载状态看板...</div> : error ? <div className="records-empty field-error">{error}</div> : !snapshot.groups.length ? <Card className="section-card"><EmptyState icon={RadioTower} title="暂无看板项" description="添加一个监控结果或条件状态。" action={<Button onClick={() => setEditing(null)} disabled={!monitors.length}><Plus size={15} />添加看板项</Button>} /></Card> : <StatusBoardSnapshotView snapshot={snapshot} onEdit={setEditing} onDuplicate={(item) => setEditing(duplicateStatusBoardDraft(item))} onDelete={setDeleteTarget} onOpenExecution={onOpenExecution} />}
+    <StatusBoardRange value={range} onChange={setRange} window={snapshot.window} />
+    {loading ? <div className="records-empty">正在加载状态看板...</div> : error ? <div className="records-empty field-error">{error}</div> : !snapshot.groups.length ? <Card className="section-card"><EmptyState icon={RadioTower} title="暂无看板项" description="添加一个监控结果或条件状态。" action={<Button onClick={() => setEditing(null)} disabled={!monitors.length}><Plus size={15} />添加看板项</Button>} /></Card> : <StatusBoardSnapshotView key={statusBoardQuery(range)} snapshot={snapshot} onEdit={setEditing} onDuplicate={(item) => setEditing(duplicateStatusBoardDraft(item))} onDelete={setDeleteTarget} onOpenExecution={onOpenExecution} />}
     {editing !== undefined && <StatusBoardDialog item={editing || null} monitors={monitors} channels={channels} onClose={() => setEditing(undefined)} onSaved={saved} onError={reportError} />}
     <StatusBoardShareDialog open={shareDialogOpen} snapshot={snapshot} onOpenChange={setShareDialogOpen} notify={notify} />
     <DeleteConfirmDialog open={Boolean(deleteTarget)} onOpenChange={(open) => !open && !deleting && setDeleteTarget(null)} title="删除看板项" description={deleteTarget ? `将删除“${deleteTarget.name}”的看板配置和趋势状态，现有执行记录不会被删除。` : ""} busy={deleting} onConfirm={confirmDelete} />
@@ -99,10 +114,10 @@ export function StatusBoardPage({ monitors, channels, refreshVersion = 0, onOpen
 }
 
 export function StatusBoardSnapshotView({ snapshot, readOnly = false, onEdit, onDuplicate, onDelete, onOpenExecution }) {
-  return <div className="status-board-groups">{(snapshot.groups || []).map((group) => <StatusBoardGroup key={group.monitor.id} group={group} readOnly={readOnly} onEdit={onEdit} onDuplicate={onDuplicate} onDelete={onDelete} onOpenExecution={onOpenExecution} />)}</div>;
+  return <div className="status-board-groups">{(snapshot.groups || []).map((group) => <StatusBoardGroup key={group.monitor.id} group={group} window={snapshot.window} readOnly={readOnly} onEdit={onEdit} onDuplicate={onDuplicate} onDelete={onDelete} onOpenExecution={onOpenExecution} />)}</div>;
 }
 
-function StatusBoardGroup({ group, readOnly, onEdit, onDuplicate, onDelete, onOpenExecution }) {
+function StatusBoardGroup({ group, window, readOnly, onEdit, onDuplicate, onDelete, onOpenExecution }) {
   const [expanded, setExpanded] = useState(true);
   const contentID = useId();
   return <section className="status-board-group" data-state={expanded ? "open" : "closed"}>
@@ -111,30 +126,32 @@ function StatusBoardGroup({ group, readOnly, onEdit, onDuplicate, onDelete, onOp
       <div className="status-group-controls"><Badge tone={group.monitor.enabled ? "success" : "muted"}>{group.monitor.enabled ? "监控中" : "已停用"}</Badge><IconButton className="status-group-trigger" size="sm" title={expanded ? "收起分组" : "展开分组"} aria-label={`${expanded ? "收起" : "展开"}${group.monitor.name}`} aria-controls={contentID} aria-expanded={expanded} onClick={() => setExpanded((current) => !current)}><ChevronDown className="status-group-chevron" size={16} /></IconButton></div>
     </header>
     <div id={contentID} className="status-group-content" aria-hidden={!expanded} inert={expanded ? undefined : ""}>
-      <div className="status-group-content-inner"><div className="status-item-list">{group.items.map((item) => <StatusItemRow key={item.id} item={item} monitor={group.monitor} readOnly={readOnly} onEdit={() => onEdit?.(item)} onDuplicate={() => onDuplicate?.(item)} onDelete={() => onDelete?.(item)} onOpenExecution={onOpenExecution} />)}</div></div>
+      <div className="status-group-content-inner"><div className={`status-item-list${group.items.some((item) => item.visualization?.type && item.visualization.type !== "status") ? " has-charts" : ""}`}>{group.items.map((item) => <StatusItemRow key={item.id} item={item} monitor={group.monitor} window={window} readOnly={readOnly} onEdit={() => onEdit?.(item)} onDuplicate={() => onDuplicate?.(item)} onDelete={() => onDelete?.(item)} onOpenExecution={onOpenExecution} />)}</div></div>
     </div>
   </section>;
 }
 
-function StatusItemRow({ item, monitor, readOnly, onEdit, onDuplicate, onDelete, onOpenExecution }) {
+function StatusItemRow({ item, monitor, window, readOnly, onEdit, onDuplicate, onDelete, onOpenExecution }) {
   const current = item.current;
+  const chartType = item.visualization?.type || "status";
   const activeRules = item.active_trend_rules ?? Object.values(item.runtime_state?.rules || {}).filter((rule) => rule.active).length;
-  return <article className={`status-item-row${readOnly ? " is-read-only" : ""}`}>
+  return <article className={`status-item-row${chartType !== "status" ? " has-chart" : ""}${readOnly ? " is-read-only" : ""}`}>
     <div className="status-item-identity"><span className={`status-current-indicator ${sampleColorClass(current)}`} /><span><strong>{item.name}</strong><span className="status-item-subline"><small title={item.source_label}>{item.source_label}</small>{!item.enabled && <Badge tone="muted">已停用</Badge>}{activeRules > 0 && <Badge tone="warning">趋势告警 {activeRules}</Badge>}</span></span></div>
-    <div className="status-item-current"><span>当前值</span><div><strong title={current?.display || "未知"}>{current?.display || "未知"}</strong><Badge tone={toneForLevel(current?.level)}>{current?.label || levelLabels[current?.level] || "未知"}</Badge></div></div>
-    <StatusBars item={item} monitorID={monitor.id} readOnly={readOnly} onOpenExecution={onOpenExecution} />
+    <div className="status-item-current"><span>{window ? "范围末值" : "当前值"}</span><div><strong title={current?.display || "未知"}>{current?.display || "未知"}{current?.numeric != null && item.unit ? ` ${item.unit}` : ""}</strong><Badge tone={toneForLevel(current?.level)}>{current?.label || levelLabels[current?.level] || "未知"}</Badge></div></div>
+    {chartType === "status" ? <StatusBars ranged={Boolean(window)} item={item} monitorID={monitor.id} readOnly={readOnly} onOpenExecution={onOpenExecution} /> : <StatusHistoryChart item={item} window={window} monitorID={monitor.id} readOnly={readOnly} onOpenExecution={onOpenExecution} />}
+    {chartType === "status" && item.sampled && <small className="status-sampling-note">展示 {item.samples.length} / {item.sample_count} 次执行，已按时间抽样，可能遗漏短暂异常。</small>}
     {!readOnly && <div className="status-item-actions"><ActionMenu label={`${item.name} 操作`} items={[{ label: "编辑", icon: Edit3, onSelect: onEdit }, { label: "复制", icon: Copy, onSelect: onDuplicate }, { label: "删除", icon: Trash2, destructive: true, onSelect: onDelete }]} /></div>}
   </article>;
 }
 
-function StatusBars({ item, monitorID, readOnly, onOpenExecution }) {
+function StatusBars({ ranged, item, monitorID, readOnly, onOpenExecution }) {
   const viewportRef = useRef(null);
   const knownSampleIDsRef = useRef(null);
   const [activeSample, setActiveSample] = useState(null);
   const [viewportWidth, setViewportWidth] = useState(0);
   const activeSampleIndex = activeSample ? item.samples.findIndex((sample) => sample.record_id === activeSample.record_id) : -1;
   const layout = statusBarLayout(viewportWidth, item.samples.length);
-  const displaySamples = scaleVisibleNumericSamples(item.samples, viewportWidth, layout);
+  const displaySamples = ranged ? item.samples : scaleVisibleNumericSamples(item.samples, viewportWidth, layout);
 
   if (knownSampleIDsRef.current === null) {
     knownSampleIDsRef.current = new Set(item.samples.map((sample) => sample.record_id));
@@ -144,7 +161,7 @@ function StatusBars({ item, monitorID, readOnly, onOpenExecution }) {
   const previousLayout = statusBarLayout(viewportWidth, previousSampleCount);
   const removedSampleCount = Math.max(0, previousSampleCount + enteringSampleIDs.size - item.samples.length);
   const shiftOffset = removedSampleCount * (layout.barWidth + layout.gap) + Math.max(0, layout.shift - previousLayout.shift);
-  const isShifting = enteringSampleIDs.size === 1 && shiftOffset > 0;
+  const isShifting = !ranged && enteringSampleIDs.size === 1 && shiftOffset > 0;
   const latestSampleID = item.samples.at(-1)?.record_id || "empty";
 
   useEffect(() => {
@@ -165,6 +182,12 @@ function StatusBars({ item, monitorID, readOnly, onOpenExecution }) {
     return () => observer.disconnect();
   }, []);
 
+  const followLatest = useRef(true);
+  useLayoutEffect(() => {
+    const viewport = viewportRef.current;
+    if (ranged && viewport && followLatest.current) viewport.scrollLeft = viewport.scrollWidth;
+  }, [ranged, latestSampleID, viewportWidth, item.samples.length]);
+
   const hideSummary = () => setActiveSample(null);
   return <div className="status-bars-panel" onPointerLeave={hideSummary}>
     {activeSample && <div className="status-bar-summary">
@@ -172,8 +195,12 @@ function StatusBars({ item, monitorID, readOnly, onOpenExecution }) {
       <strong title={activeSample.display}>{activeSample.display || "未知"}</strong>
       <span>{activeSample.label || levelLabels[activeSample.level] || "未知"} · {formatDate(activeSample.started_at)}</span>
     </div>}
-    <div className="status-bars-viewport" ref={viewportRef}>
-      <div key={`bars-${latestSampleID}`} className={`status-bars${isShifting ? " is-shifting" : ""}`} style={{ "--status-bar-width": `${layout.barWidth}px`, "--status-bar-gap": `${layout.gap}px`, "--status-bars-shift": `${layout.shift}px`, "--status-bars-enter-offset": `${shiftOffset}px` }}>
+    <div className={`status-bars-viewport${ranged ? " is-ranged" : ""}`} ref={viewportRef} onScroll={(event) => {
+      const viewport = event.currentTarget;
+      followLatest.current = viewport.scrollWidth - viewport.clientWidth - viewport.scrollLeft < 2;
+      hideSummary();
+    }}>
+      <div key={ranged ? "history" : `bars-${latestSampleID}`} className={`status-bars${isShifting ? " is-shifting" : ""}`} style={{ "--status-bar-width": `${layout.barWidth}px`, "--status-bar-gap": `${layout.gap}px`, "--status-bars-shift": `${layout.shift}px`, "--status-bars-enter-offset": `${shiftOffset}px` }}>
         {displaySamples.length ? displaySamples.map((sample, index) => <span className={`status-bar-slot${barProximityClass(index, activeSampleIndex)}${enteringSampleIDs.has(sample.record_id) ? " is-entering" : ""}`} key={sample.record_id} onPointerEnter={() => setActiveSample(sample)} onFocus={() => setActiveSample(sample)} onBlur={hideSummary}>
           {readOnly ? <span role="img" className={`status-bar ${sampleColorClass(sample)}`} style={{ height: `${sample.height}%` }} title={`${formatDate(sample.started_at)} · ${sample.display} · ${sample.label || levelLabels[sample.level]}`} aria-label={`${formatDate(sample.started_at)}，${sample.display}，${sample.label || levelLabels[sample.level]}`} /> : <button type="button" className={`status-bar ${sampleColorClass(sample)}`} style={{ height: `${sample.height}%` }} title={`${formatDate(sample.started_at)} · ${sample.display} · ${sample.label || levelLabels[sample.level]}`} aria-label={`${formatDate(sample.started_at)}，${sample.display}，${sample.label || levelLabels[sample.level]}`} onClick={() => onOpenExecution?.(monitorID, sample.record_id)} />}
         </span>) : <span className="status-no-samples">暂无执行数据</span>}
@@ -194,16 +221,6 @@ function statusBarLayout(viewportWidth, sampleCount) {
   const gap = STATUS_BAR_GAP;
   const contentWidth = sampleCount > 0 ? sampleCount * barWidth + Math.max(0, sampleCount - 1) * gap + 4 : 0;
   return { barWidth, gap, shift: viewportWidth ? Math.max(0, contentWidth - viewportWidth) : 0 };
-}
-
-function appendStreamSamples(snapshot, event) {
-  const updates = new Map((event.items || []).map((item) => [item.item_id, item.sample]));
-  return { ...snapshot, groups: snapshot.groups.map((group) => group.monitor.id !== event.monitor_id ? group : { ...group, items: group.items.map((item) => {
-    const sample = updates.get(item.id);
-    if (!sample) return item;
-    const samples = [...item.samples.filter((value) => value.record_id !== sample.record_id), sample].slice(-item.history_limit);
-    return { ...item, samples, current: samples.at(-1) };
-  }) }) };
 }
 
 function scaleVisibleNumericSamples(samples, viewportWidth, layout) {

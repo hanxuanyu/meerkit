@@ -13,7 +13,27 @@ type schemaMigration struct {
 }
 
 func (s *Store) schemaMigrations() []schemaMigration {
-	return []schemaMigration{{version: 1, name: "initial cross-database schema", up: s.createInitialSchema}}
+	return []schemaMigration{
+		{version: 1, name: "initial cross-database schema", up: s.createInitialSchema},
+		{version: 2, name: "status board visualization", up: s.addStatusVisualization},
+	}
+}
+
+func (s *Store) addStatusVisualization(ctx context.Context) error {
+	// Fresh schemas already contain the column. Existing schemas are upgraded
+	// without rewriting any saved status sources or trend state.
+	var count int
+	var err error
+	if s.databaseType == DatabaseMySQL {
+		err = s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='status_board_items' AND column_name='visualization_json'`).Scan(&count)
+	} else {
+		err = s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM pragma_table_info('status_board_items') WHERE name='visualization_json'`).Scan(&count)
+	}
+	if err != nil || count > 0 {
+		return err
+	}
+	_, err = s.db.ExecContext(ctx, `ALTER TABLE status_board_items ADD COLUMN visualization_json VARCHAR(128) NOT NULL DEFAULT '{}'`)
+	return err
 }
 
 func (s *Store) migrate(ctx context.Context) error {

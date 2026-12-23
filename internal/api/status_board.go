@@ -18,15 +18,16 @@ import (
 )
 
 type statusBoardItemPayload struct {
-	Name                   *string                 `json:"name"`
-	MonitorID              *string                 `json:"monitor_id"`
-	Enabled                *bool                   `json:"enabled"`
-	Source                 *core.StatusItemSource  `json:"source"`
-	Invert                 *bool                   `json:"invert"`
-	Thresholds             *[]core.StatusThreshold `json:"thresholds"`
-	HistoryLimit           *int                    `json:"history_limit"`
-	TrendRules             *[]core.TrendRule       `json:"trend_rules"`
-	NotificationChannelIDs *[]string               `json:"notification_channel_ids"`
+	Name                   *string                   `json:"name"`
+	MonitorID              *string                   `json:"monitor_id"`
+	Enabled                *bool                     `json:"enabled"`
+	Source                 *core.StatusItemSource    `json:"source"`
+	Invert                 *bool                     `json:"invert"`
+	Thresholds             *[]core.StatusThreshold   `json:"thresholds"`
+	HistoryLimit           *int                      `json:"history_limit"`
+	Visualization          *core.StatusVisualization `json:"visualization"`
+	TrendRules             *[]core.TrendRule         `json:"trend_rules"`
+	NotificationChannelIDs *[]string                 `json:"notification_channel_ids"`
 }
 
 type statusBoardSharePayload struct {
@@ -48,13 +49,17 @@ type publicStatusBoardMonitor struct {
 }
 
 type publicStatusBoardItem struct {
-	ID               string              `json:"id"`
-	Name             string              `json:"name"`
-	Enabled          bool                `json:"enabled"`
-	SourceLabel      string              `json:"source_label"`
-	Samples          []core.StatusSample `json:"samples"`
-	Current          *core.StatusSample  `json:"current,omitempty"`
-	ActiveTrendRules int                 `json:"active_trend_rules"`
+	ID               string                   `json:"id"`
+	Name             string                   `json:"name"`
+	Enabled          bool                     `json:"enabled"`
+	SourceLabel      string                   `json:"source_label"`
+	Samples          []core.StatusSample      `json:"samples"`
+	Current          *core.StatusSample       `json:"current,omitempty"`
+	ActiveTrendRules int                      `json:"active_trend_rules"`
+	Visualization    core.StatusVisualization `json:"visualization"`
+	Unit             string                   `json:"unit,omitempty"`
+	SampleCount      int                      `json:"sample_count"`
+	Sampled          bool                     `json:"sampled"`
 }
 
 type publicStatusBoardGroup struct {
@@ -66,6 +71,7 @@ type publicStatusBoardResponse struct {
 	Name        string                   `json:"name"`
 	GeneratedAt time.Time                `json:"generated_at"`
 	Groups      []publicStatusBoardGroup `json:"groups"`
+	Window      *core.StatusBoardWindow  `json:"window,omitempty"`
 }
 
 func (a *APIServer) requireStatusBoard(c *gin.Context) *statusboard.Service {
@@ -81,7 +87,12 @@ func (a *APIServer) getStatusBoard(c *gin.Context) {
 	if service == nil {
 		return
 	}
-	snapshot, err := service.Snapshot(c.Request.Context())
+	window, err := parseStatusBoardWindow(c.Request.URL.Query(), time.Now().UTC())
+	if err != nil {
+		writeError(c.Writer, http.StatusBadRequest, "invalid_time_range", err.Error())
+		return
+	}
+	snapshot, err := service.SnapshotWindow(c.Request.Context(), window, nil)
 	if err != nil {
 		writeError(c.Writer, http.StatusInternalServerError, "status_board_failed", err.Error())
 		return
@@ -184,7 +195,12 @@ func (a *APIServer) getPublicStatusBoardShare(c *gin.Context) {
 	if service == nil {
 		return
 	}
-	snapshot, err := service.Snapshot(c.Request.Context())
+	window, err := parseStatusBoardWindow(c.Request.URL.Query(), time.Now().UTC())
+	if err != nil {
+		writeError(c.Writer, http.StatusBadRequest, "invalid_time_range", err.Error())
+		return
+	}
+	snapshot, err := service.SnapshotWindow(c.Request.Context(), window, &share)
 	if err != nil {
 		writeError(c.Writer, http.StatusInternalServerError, "status_board_failed", err.Error())
 		return
@@ -250,7 +266,7 @@ func filterPublicStatusBoardSnapshot(snapshot core.StatusBoardSnapshot, share co
 	for _, id := range share.ItemIDs {
 		itemIDs[id] = struct{}{}
 	}
-	response := publicStatusBoardResponse{Name: share.Name, GeneratedAt: time.Now().UTC(), Groups: []publicStatusBoardGroup{}}
+	response := publicStatusBoardResponse{Name: share.Name, GeneratedAt: time.Now().UTC(), Groups: []publicStatusBoardGroup{}, Window: snapshot.Window}
 	for _, group := range snapshot.Groups {
 		_, includeGroup := monitorIDs[group.Monitor.ID]
 		publicGroup := publicStatusBoardGroup{Monitor: publicStatusBoardMonitor{ID: group.Monitor.ID, Name: group.Monitor.Name, ModuleType: group.Monitor.ModuleType, Enabled: group.Monitor.Enabled}, Items: []publicStatusBoardItem{}}
@@ -264,7 +280,7 @@ func filterPublicStatusBoardSnapshot(snapshot core.StatusBoardSnapshot, share co
 					activeRules++
 				}
 			}
-			publicGroup.Items = append(publicGroup.Items, publicStatusBoardItem{ID: item.ID, Name: item.Name, Enabled: item.Enabled, SourceLabel: item.SourceLabel, Samples: item.Samples, Current: item.Current, ActiveTrendRules: activeRules})
+			publicGroup.Items = append(publicGroup.Items, publicStatusBoardItem{ID: item.ID, Name: item.Name, Enabled: item.Enabled, SourceLabel: item.SourceLabel, Samples: item.Samples, Current: item.Current, ActiveTrendRules: activeRules, Visualization: item.Visualization, Unit: item.Unit, SampleCount: item.SampleCount, Sampled: item.Sampled})
 		}
 		if len(publicGroup.Items) > 0 {
 			response.Groups = append(response.Groups, publicGroup)
@@ -431,6 +447,9 @@ func applyStatusBoardItemPayload(item *core.StatusBoardItem, payload statusBoard
 	}
 	if payload.HistoryLimit != nil {
 		item.HistoryLimit = *payload.HistoryLimit
+	}
+	if payload.Visualization != nil {
+		item.Visualization = *payload.Visualization
 	}
 	if payload.TrendRules != nil {
 		item.TrendRules = *payload.TrendRules

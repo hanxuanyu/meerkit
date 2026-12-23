@@ -210,12 +210,12 @@ func upsertStatusBoardItemTx(ctx context.Context, tx *sql.Tx, item core.StatusBo
 	if err != nil {
 		return err
 	}
-	values := []any{model.Name, model.MonitorID, model.Enabled, model.SourceJSON, model.Invert, model.ThresholdsJSON, model.HistoryLimit, model.TrendRulesJSON, model.NotificationChannelIDsJSON, model.RuntimeStateJSON, model.CreatedAt, model.UpdatedAt, model.ID}
+	values := []any{model.Name, model.MonitorID, model.Enabled, model.SourceJSON, model.Invert, model.ThresholdsJSON, model.HistoryLimit, model.VisualizationJSON, model.TrendRulesJSON, model.NotificationChannelIDsJSON, model.RuntimeStateJSON, model.CreatedAt, model.UpdatedAt, model.ID}
 	if exists {
-		_, err = tx.ExecContext(ctx, `UPDATE status_board_items SET name=?,monitor_id=?,enabled=?,source_json=?,invert=?,thresholds_json=?,history_limit=?,trend_rules_json=?,notification_channel_ids_json=?,runtime_state_json=?,created_at=?,updated_at=? WHERE id=?`, values...)
+		_, err = tx.ExecContext(ctx, `UPDATE status_board_items SET name=?,monitor_id=?,enabled=?,source_json=?,invert=?,thresholds_json=?,history_limit=?,visualization_json=?,trend_rules_json=?,notification_channel_ids_json=?,runtime_state_json=?,created_at=?,updated_at=? WHERE id=?`, values...)
 		return err
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO status_board_items(id,name,monitor_id,enabled,source_json,invert,thresholds_json,history_limit,trend_rules_json,notification_channel_ids_json,runtime_state_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`, model.ID, model.Name, model.MonitorID, model.Enabled, model.SourceJSON, model.Invert, model.ThresholdsJSON, model.HistoryLimit, model.TrendRulesJSON, model.NotificationChannelIDsJSON, model.RuntimeStateJSON, model.CreatedAt, model.UpdatedAt)
+	_, err = tx.ExecContext(ctx, `INSERT INTO status_board_items(id,name,monitor_id,enabled,source_json,invert,thresholds_json,history_limit,visualization_json,trend_rules_json,notification_channel_ids_json,runtime_state_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, model.ID, model.Name, model.MonitorID, model.Enabled, model.SourceJSON, model.Invert, model.ThresholdsJSON, model.HistoryLimit, model.VisualizationJSON, model.TrendRulesJSON, model.NotificationChannelIDsJSON, model.RuntimeStateJSON, model.CreatedAt, model.UpdatedAt)
 	return err
 }
 

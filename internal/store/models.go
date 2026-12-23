@@ -62,6 +62,7 @@ type statusBoardItemModel struct {
 	Invert                     bool          `bun:"invert,notnull"`
 	ThresholdsJSON             string        `bun:"thresholds_json,type:longtext,notnull"`
 	HistoryLimit               int           `bun:"history_limit,notnull"`
+	VisualizationJSON          string        `bun:"visualization_json,type:varchar(128),notnull,default:'{}'"`
 	TrendRulesJSON             string        `bun:"trend_rules_json,type:longtext,notnull"`
 	NotificationChannelIDsJSON string        `bun:"notification_channel_ids_json,type:longtext,notnull"`
 	RuntimeStateJSON           string        `bun:"runtime_state_json,type:longtext,notnull"`

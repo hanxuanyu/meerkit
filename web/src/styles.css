@@ -2072,6 +2072,75 @@ button.collapsible-text-heading:focus-visible { outline: 0; box-shadow: 0 0 0 3p
 .status-board-toolbar { display: flex; min-height: 50px; align-items: center; justify-content: space-between; gap: 12px; padding: 7px 10px 7px 3px; border-bottom: 1px solid var(--border); }
 .status-board-toolbar > span { display: flex; align-items: center; gap: 7px; color: var(--muted); font-size: 11px; }
 .status-board-toolbar > div { display: flex; align-items: center; gap: 7px; }
+.status-time-range { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 14px 0; }
+.status-range-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; min-width: 0; }
+.status-range-label { font-size: 12px; white-space: nowrap; }
+.status-range-controls > .select-trigger { width: 160px; flex: none; }
+.status-range-controls > .select-trigger, .status-range-trigger.button { height: 36px; }
+.status-range-trigger.button { min-width: 0; max-width: 100%; padding: 0 12px; border: 1px solid var(--border); background: var(--background); font-size: 12px; font-weight: 400; box-shadow: 0 1px 2px rgba(0,0,0,.05); }
+.status-range-trigger > span { overflow: hidden; text-overflow: ellipsis; }
+.status-range-trigger > svg { flex: none; color: var(--muted); }
+.status-time-range > small { color: var(--muted); font-size: 11px; line-height: 1.6; }
+.status-range-popover { width: min(580px, calc(100vw - 24px)); padding: 0; overflow: auto; max-height: min(640px, var(--radix-popover-content-available-height)); }
+.status-range-picker { padding: 18px; }
+.status-range-picker > header { display: grid; gap: 5px; padding-bottom: 14px; }
+.status-range-picker > header strong { font-size: 13px; }
+.status-range-picker > header span { color: var(--muted); font-size: 11px; }
+.status-range-picker .rdp-root { --rdp-accent-color: var(--primary); --rdp-accent-background-color: var(--panel-subtle); --rdp-day-height: 34px; --rdp-day-width: 34px; --rdp-day_button-height: 32px; --rdp-day_button-width: 32px; --rdp-range_middle-background-color: var(--panel-subtle); --rdp-range_middle-color: var(--foreground); --rdp-range_start-color: var(--primary-foreground); --rdp-range_end-color: var(--primary-foreground); --rdp-today-color: var(--primary); --rdp-months-gap: 24px; font-size: 12px; }
+.status-range-picker .rdp-months { justify-content: space-between; }
+.status-range-picker .rdp-month_grid { width: auto; min-width: 0; table-layout: fixed; }
+.status-range-picker .rdp-month_grid th, .status-range-picker .rdp-month_grid td { border: 0; padding: 0; text-align: center; color: var(--foreground); }
+.status-range-picker .rdp-month_grid th { padding-block: 8px; color: var(--muted); background: transparent; }
+.status-range-picker .rdp-month_grid tr { border: 0; background: transparent; }
+.status-range-picker .rdp-month_caption { font-size: 13px; font-weight: 600; }
+.status-range-picker .rdp-weekday { font-size: 11px; font-weight: 400; }
+.status-range-picker .rdp-day_button { font-size: 12px; }
+.status-range-picker .rdp-range_start .rdp-day_button, .status-range-picker .rdp-range_end .rdp-day_button { color: var(--primary-foreground); }
+.status-range-picker .rdp-button_previous, .status-range-picker .rdp-button_next { border-radius: 5px; }
+.status-range-picker .rdp-day_button:hover, .status-range-picker .rdp-button_previous:hover, .status-range-picker .rdp-button_next:hover { background: var(--panel-subtle); color: var(--foreground); }
+.status-range-picker .rdp-day_button:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.status-range-endpoints { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; border-top: 1px solid var(--border); margin-top: 14px; padding-top: 14px; }
+.status-range-endpoint { display: grid; gap: 8px; min-width: 0; }
+.status-range-endpoint > div:first-child { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; }
+.status-range-endpoint > div:first-child span { color: var(--muted); font-size: 11px; }
+.status-range-endpoint strong { font-size: 12px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.status-range-clock { display: flex; align-items: center; gap: 6px; }
+.status-range-clock > .select-trigger { width: 68px; height: 32px; padding: 0 8px; font-variant-numeric: tabular-nums; }
+.status-range-time-options { z-index: 90; max-height: 220px; }
+.status-range-picker-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; border-top: 1px solid var(--border); margin-top: 16px; padding-top: 14px; }
+.status-range-picker-footer > span { flex: 1; min-width: 150px; font-size: 10px; color: var(--muted); line-height: 1.6; }
+.status-range-picker-footer > span.field-error { color: var(--destructive); }
+.status-range-picker-footer > div { display: flex; gap: 6px; }
+.status-range-loading { padding: 32px; color: var(--muted); font-size: 12px; }
+.status-item-row.has-chart { padding: 16px; grid-template-columns: minmax(0, 1fr) fit-content(48%) 28px; }
+.status-item-row.has-chart.is-read-only { grid-template-columns: minmax(0, 1fr) fit-content(48%); }
+.status-item-row.has-chart .status-item-current strong { max-width: 180px; }
+.status-bars-viewport.is-ranged { overflow-x: auto; overflow-y: hidden; touch-action: auto; scrollbar-width: thin; }
+.status-bars-viewport.is-ranged .status-bars { position: relative; height: 100%; transform: none; }
+.status-item-list.has-charts { grid-template-columns: repeat(auto-fit, minmax(min(460px, 100%), 1fr)); align-items: start; gap: 14px; }
+.status-history-panel { grid-area: bars; min-width: 0; padding-top: 8px; }
+.status-chart-meta { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 6px; color: var(--muted); font-size: 10px; }
+.status-chart-shell { position: relative; min-width: 0; }
+.status-history-chart { width: 100%; height: 260px; }
+.status-chart-message { position: absolute; inset: 45% 20px auto; color: var(--muted); font-size: 12px; text-align: center; pointer-events: none; }
+.status-chart-summary { display: flex; flex-wrap: wrap; gap: 10px 24px; padding: 10px 0; border-top: 1px solid var(--border); color: var(--muted); font-size: 11px; }
+.status-chart-summary strong { margin-left: 6px; color: var(--foreground); font-variant-numeric: tabular-nums; }
+.status-chart-note, .status-sampling-note { margin: 5px 0 0; color: var(--muted); font-size: 10px; line-height: 1.7; }
+.status-sampling-note { grid-column: 1 / -1; }
+.status-stat-value { display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px; padding: 26px 0; }
+.status-stat-value strong { overflow-wrap: anywhere; font-size: clamp(24px, 4vw, 36px); line-height: 1.2; font-weight: 650; font-variant-numeric: tabular-nums; }
+.status-stat-value span, .status-stat-value small { color: var(--muted); }
+.status-stat-value small { width: 100%; font-size: 11px; }
+@media (max-width: 640px) {
+  .status-history-chart { height: 220px; }
+  .status-range-controls { width: 100%; }
+  .status-range-trigger.button { justify-content: space-between; width: 100%; }
+  .status-range-popover { width: min(360px, calc(100vw - 24px)); }
+  .status-range-picker { padding: 14px; }
+  .status-range-picker .rdp-root { --rdp-day-height: 36px; --rdp-day-width: 36px; }
+  .status-range-picker .rdp-months { justify-content: center; }
+  .status-item-row.has-chart { padding: 10px; }
+}
 
 @media (min-width: 641px) {
   .page-content { padding-top: 129px; }

@@ -11,6 +11,8 @@ import { Switch } from "../../components/ui/Switch";
 import { NumericThresholdEditor } from "./NumericThresholdEditor";
 import { ValueColorRulesEditor } from "./ValueColorRulesEditor";
 
+import { chartTypes } from "./chartData";
+
 const valueTypes = { boolean: "布尔", number: "数值", text: "文本" };
 const ruleTypes = { consecutive: "连续异常", count: "窗口异常次数", average: "窗口平均值", delta: "首尾变化", slope: "线性斜率" };
 const operators = { gt: ">", gte: "≥", lt: "<", lte: "≤" };
@@ -33,6 +35,7 @@ export function StatusBoardDialog({ item, monitors, channels, onClose, onSaved, 
   const [source, setSource] = useState(item?.source || defaultSource);
   const [invert, setInvert] = useState(item?.invert || false);
   const [thresholds, setThresholds] = useState(item?.thresholds?.length ? item.thresholds : defaultThresholds);
+  const [chartType, setChartType] = useState(item?.visualization?.type || "status");
   const [historyLimit, setHistoryLimit] = useState(item?.history_limit || 60);
   const [trendRules, setTrendRules] = useState(item?.trend_rules || []);
   const [channelIDs, setChannelIDs] = useState(item?.notification_channel_ids || []);
@@ -58,11 +61,13 @@ export function StatusBoardDialog({ item, monitors, channels, onClose, onSaved, 
   const changeMonitor = (value) => {
     setMonitorID(value);
     setSource(defaultSource);
+    setChartType("status");
     setInvert(false);
     setThresholds(defaultThresholds);
     setTrendRules([]);
   };
   const changeSourceKind = (kind) => {
+    setChartType("status");
     if (kind === "condition_overall") setSource(defaultSource);
     else if (kind === "condition_rule") setSource({ kind, rule_id: "", value_type: "boolean" });
     else setSource({ kind, result_set: "", field: "", path: "", value_type: "" });
@@ -74,6 +79,7 @@ export function StatusBoardDialog({ item, monitors, channels, onClose, onSaved, 
     const descriptor = sources.results.find((candidate) => candidate.result_set === result_set && candidate.field === field);
     const value_type = primitiveType(descriptor?.type);
     setSource({ kind: "result_field", result_set, field, path: "", value_type, ...valueStyle(value_type) });
+    if (value_type !== "number") setChartType("status");
     setThresholds(value_type === "number" ? defaultThresholds : []);
     setInvert(false);
     setTrendRules([]);
@@ -83,6 +89,7 @@ export function StatusBoardDialog({ item, monitors, channels, onClose, onSaved, 
       const { value_mappings: _, default_level: __, default_label: ___, default_color: ____, ...base } = current;
       return { ...base, value_type, ...valueStyle(value_type) };
     });
+    if (value_type !== "number") setChartType("status");
     setThresholds(value_type === "number" ? defaultThresholds : []);
     setTrendRules((current) => value_type === "number" ? current : current.filter((rule) => rule.type === "consecutive" || rule.type === "count"));
   };
@@ -94,7 +101,7 @@ export function StatusBoardDialog({ item, monitors, channels, onClose, onSaved, 
     event.preventDefault();
     setSaving(true);
     try {
-      const payload = { name, monitor_id: monitorID, enabled, source, invert, thresholds: effectiveType === "number" ? thresholds : [], history_limit: Number(historyLimit), trend_rules: trendRules, notification_channel_ids: channelIDs };
+      const payload = { name, monitor_id: monitorID, enabled, source, invert, thresholds: effectiveType === "number" ? thresholds : [], history_limit: Number(historyLimit), visualization: { type: chartType }, trend_rules: trendRules, notification_channel_ids: channelIDs };
       await api(isEditing ? `/api/v1/status-board/items/${item.id}` : "/api/v1/status-board/items", { method: isEditing ? "PATCH" : "POST", body: JSON.stringify(payload) });
       onSaved();
     } catch (error) {
@@ -104,13 +111,13 @@ export function StatusBoardDialog({ item, monitors, channels, onClose, onSaved, 
     }
   };
 
-  return <Dialog open onOpenChange={(open) => !open && onClose()}><DialogContent className="modal-wide status-board-dialog"><DialogHeader><div><span className="eyebrow">{isDuplicate ? "DUPLICATE BOARD ITEM" : "STATUS BOARD ITEM"}</span><DialogTitle>{isEditing ? "编辑看板项" : isDuplicate ? "复制看板项" : "添加看板项"}</DialogTitle><DialogDescription>{isDuplicate ? "基于现有配置创建新的看板项，可在保存前调整差异。" : "选择一次执行中的状态或结果值，并按执行次数观察变化。"}</DialogDescription></div></DialogHeader><form onSubmit={submit}><div className="modal-body">
+  return <Dialog open onOpenChange={(open) => !open && onClose()}><DialogContent className="modal-wide status-board-dialog"><DialogHeader><div><span className="eyebrow">{isDuplicate ? "DUPLICATE BOARD ITEM" : "STATUS BOARD ITEM"}</span><DialogTitle>{isEditing ? "编辑看板项" : isDuplicate ? "复制看板项" : "添加看板项"}</DialogTitle><DialogDescription>{isDuplicate ? "基于现有配置创建新的看板项，可在保存前调整差异。" : "选择状态或数值来源，配置图表并按时间范围观察变化。"}</DialogDescription></div></DialogHeader><form onSubmit={submit}><div className="modal-body">
     <div className="form-grid"><label className="field"><Label>名称</Label><Input required value={name} onChange={(event) => setName(event.target.value)} placeholder="例如：API 响应耗时" /></label><label className="field"><Label>监控项</Label><Select value={monitorID} onValueChange={changeMonitor} disabled={isEditing}><SelectTrigger><SelectValue placeholder="选择监控项" /></SelectTrigger><SelectContent className="status-board-select-content">{monitors.map((monitor) => <SelectItem key={monitor.id} value={monitor.id}>{monitor.name}</SelectItem>)}</SelectContent></Select></label></div>
     <div className="form-section"><div className="form-section-title"><div><h3>显示来源</h3><p>条件按布尔状态展示，结果字段按声明或选定类型展示。</p></div><label className="status-dialog-enabled"><Switch checked={enabled} onCheckedChange={setEnabled} /><span>{enabled ? "已启用" : "已停用"}</span></label></div><div className="status-source-grid"><label className="field"><Label>来源类型</Label><Select value={source.kind} onValueChange={changeSourceKind}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent className="status-board-select-content"><SelectItem value="condition_overall">整体条件</SelectItem><SelectItem value="condition_rule">单条条件规则</SelectItem><SelectItem value="result_field">结果集字段</SelectItem></SelectContent></Select></label>
       {source.kind === "condition_rule" && <label className="field"><Label>条件规则</Label><Select value={source.rule_id || ""} onValueChange={(rule_id) => setSource((current) => ({ ...current, rule_id }))} disabled={loadingSources}><SelectTrigger><SelectValue placeholder="选择条件规则" /></SelectTrigger><SelectContent className="status-board-select-content">{sources.conditions.filter((condition) => condition.id).map((condition) => <SelectItem key={condition.id} value={condition.id}>{condition.label}</SelectItem>)}</SelectContent></Select></label>}
       {source.kind === "result_field" && <><label className="field"><Label>结果字段</Label><Select value={sourceSelection} onValueChange={selectResult} disabled={loadingSources}><SelectTrigger><SelectValue placeholder="选择结果字段" /></SelectTrigger><SelectContent className="status-board-select-content">{groupResults(sources.results).map((group) => <SelectGroup key={group.key}><SelectLabel className="status-board-select-label">{group.label}</SelectLabel>{group.items.map((result) => <SelectItem key={`${result.result_set}::${result.field}`} value={`${result.result_set}::${result.field}`}>{result.label}{result.unit ? ` (${result.unit})` : ""}</SelectItem>)}</SelectGroup>)}</SelectContent></Select></label>{selectedResult?.path && <label className="field"><Label>JSON 路径</Label><Input required value={source.path || ""} onChange={(event) => setSource((current) => ({ ...current, path: event.target.value }))} placeholder="例如 data.latency" /></label>}{(!primitiveType(selectedResult?.type) || selectedResult?.path) && <label className="field"><Label>显示类型</Label><Select value={source.value_type || "auto"} onValueChange={(value) => changeValueType(value === "auto" ? "" : value)}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent className="status-board-select-content"><SelectItem value="auto">自动识别</SelectItem>{Object.entries(valueTypes).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent></Select></label>}</>}
     </div>{effectiveType === "boolean" && <label className="status-invert-row"><Switch checked={invert} onCheckedChange={setInvert} /><span><strong>反转成功与失败</strong><small>启用后，条件满足或布尔值为 true 时显示为失败。</small></span></label>}</div>
-    <div className="form-section"><div className="form-section-title"><div><h3>历史窗口</h3><p>按执行次数展示，最新执行位于最右侧。</p></div></div><label className="field status-history-field"><Label>展示次数</Label><Input type="number" min="20" max="200" value={historyLimit} onChange={(event) => setHistoryLimit(event.target.value)} /></label></div>
+    <div className="form-section"><div className="form-section-title"><div><h3>数据呈现</h3><p>数值支持时间序列图表，状态和文本可使用状态条或指标卡。</p></div></div><div className="form-grid"><label className="field"><Label>图表类型</Label><Select value={chartType} onValueChange={setChartType}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{Object.entries(chartTypes).filter(([type]) => effectiveType === "number" || type === "status" || type === "stat").map(([type, label]) => <SelectItem key={type} value={type}>{label}</SelectItem>)}</SelectContent></Select></label><label className="field status-history-field"><Label>最近执行模式的展示次数</Label><Input type="number" min="20" max="200" value={historyLimit} onChange={(event) => setHistoryLimit(event.target.value)} /></label></div><p className="status-chart-note">时间范围可在看板顶部切换，时间模式每项最多展示 500 个实际采样点，密集数据按时间抽样。</p></div>
     {effectiveType === "number" && <div className="form-section"><div className="form-section-title"><div><h3>数值区间</h3><p>按递增上界匹配状态，最右侧分段同时覆盖超过可视上限的数值。</p></div></div><NumericThresholdEditor key={`${source.result_set || source.kind}:${source.field || ""}:${source.path || ""}`} thresholds={thresholds} onChange={setThresholds} /><ValueColorRulesEditor type="number" source={source} onChange={setSource} /></div>}
     {effectiveType === "text" && <div className="form-section"><div className="form-section-title"><div><h3>文本颜色</h3><p>可按精确文本或正则表达式指定状态，其余内容使用默认状态。</p></div></div><ValueColorRulesEditor type="text" source={source} onChange={setSource} /></div>}
     <div className="form-section"><div className="form-section-title"><div><h3>趋势通知</h3><p>规则进入异常和恢复正常时各发送一次。</p></div><IconButton className="section-add" size="sm" title="添加趋势规则" aria-label="添加趋势规则" onClick={addTrendRule}><Plus size={14} /></IconButton></div><div className="trend-rule-list">{trendRules.length ? trendRules.map((rule, index) => <TrendRuleRow key={rule.id} rule={rule} index={index} numeric={effectiveType === "number"} onChange={(patch) => updateTrendRule(index, patch)} onRemove={() => removeTrendRule(index)} />) : <div className="condition-empty">点击右上角 + 添加趋势规则</div>}</div></div>

@@ -50,6 +50,15 @@ func buildSample(item core.StatusBoardItem, record core.MonitorRecord, textMatch
 		}
 		sample.Numeric = core.Float64(number)
 		sample.Display = strconv.FormatFloat(number, 'f', -1, 64)
+		// Social count modules expose the displayed precision alongside each count.
+		if strings.HasSuffix(item.Source.Field, "_count") && item.Source.Path == "" {
+			precisionSource := item.Source
+			precisionSource.Field = strings.TrimSuffix(item.Source.Field, "_count") + "_approximate"
+			if approximate, exists := extractValue(precisionSource, record); exists && approximate == true {
+				sample.Approximate = true
+				sample.Display = "≈ " + sample.Display
+			}
+		}
 		if mapping := matchNumericValueMapping(item.Source.ValueMappings, number); mapping != nil {
 			applySampleLevel(&sample, mapping.Level, mapping.Label, mapping.Color)
 		} else {

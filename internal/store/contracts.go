@@ -164,6 +164,7 @@ type StatusBoardServiceRepository interface {
 	GetMonitor(context.Context, string) (core.Monitor, error)
 	ListMonitors(context.Context) ([]core.Monitor, error)
 	ListRecords(context.Context, string, int) ([]core.MonitorRecord, error)
+	ListStatusBoardHistory(context.Context, string, time.Time, time.Time, int) ([]core.MonitorRecord, int, error)
 	ListStatusBoardItems(context.Context) ([]core.StatusBoardItem, error)
 	ListStatusBoardItemsByMonitor(context.Context, string) ([]core.StatusBoardItem, error)
 	GetChannel(context.Context, string) (core.NotificationChannel, error)

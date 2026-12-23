@@ -28,11 +28,19 @@ func TestNormalizeStatusBoardShareSelectionSupportsGroupsAndItems(t *testing.T) 
 
 func TestPublicStatusBoardSnapshotDoesNotExposeMonitorConfiguration(t *testing.T) {
 	snapshot := shareTestSnapshot()
+	snapshot.Groups[0].Items[0].Visualization = core.StatusVisualization{Type: "line"}
+	snapshot.Groups[0].Items[0].Unit = "ms"
+	snapshot.Groups[0].Items[0].SampleCount = 100
+	snapshot.Groups[0].Items[0].Sampled = true
 	response := filterPublicStatusBoardSnapshot(snapshot, core.StatusBoardShare{Name: "Public", MonitorIDs: []string{"monitor-1"}})
 	if len(response.Groups) != 1 || len(response.Groups[0].Items) != 1 || response.Groups[0].Items[0].ActiveTrendRules != 1 {
 		t.Fatalf("unexpected public snapshot: %+v", response)
 	}
 	data, err := json.Marshal(response)
+	publicItem := response.Groups[0].Items[0]
+	if publicItem.Visualization.Type != "line" || publicItem.Unit != "ms" || publicItem.SampleCount != 100 || !publicItem.Sampled {
+		t.Fatal(publicItem)
+	}
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -574,6 +574,9 @@ func (a *APIServer) validateConfigBundle(c *gin.Context, bundle configBundleData
 		if item.HistoryLimit < 20 || item.HistoryLimit > 200 {
 			return fmt.Errorf("状态看板项 %q 的展示执行次数无效", item.ID)
 		}
+		if err := statusboard.NormalizeVisualization(item); err != nil {
+			return fmt.Errorf("看板项 %q: %w", item.ID, err)
+		}
 		item.RuntimeState = core.StatusItemRuntimeState{Rules: map[string]core.TrendRuleState{}}
 		if item.CreatedAt.IsZero() {
 			item.CreatedAt = now

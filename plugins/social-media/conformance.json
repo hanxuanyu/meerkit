@@ -1,0 +1,63 @@
+{
+  "$schema": "../../sdk/schema/conformance-suite.schema.json",
+  "cases": [
+    {
+      "name": "valid profile config and identity migration",
+      "module_type": "social-media-douyin",
+      "config": {"sec_user_id": "MS4w_test-id"},
+      "migration": {"from_version": "1", "to_version": "1"}
+    },
+    {
+      "name": "explicit browser and timeout",
+      "module_type": "social-media-douyin",
+      "config": {"sec_user_id": "MS4w_test-id", "agent_id": "test-agent", "timeout_seconds": 5}
+    },
+    {
+      "name": "independent popup capture",
+      "module_type": "social-media-douyin",
+      "config": {"sec_user_id": "MS4w_test-id", "capture_mode": "popup"}
+    },
+    {
+      "name": "unsupported capture mode",
+      "module_type": "social-media-douyin",
+      "config": {"sec_user_id": "MS4w_test-id", "capture_mode": "hidden"},
+      "expect_validation_error": true
+    },
+    {
+      "name": "missing profile ID",
+      "module_type": "social-media-douyin",
+      "config": {},
+      "expect_validation_error": true
+    },
+    {
+      "name": "full URL is not a profile ID",
+      "module_type": "social-media-douyin",
+      "config": {"sec_user_id": "https://www.douyin.com/user/id"},
+      "expect_validation_error": true
+    },
+    {
+      "name": "self cannot identify a monitored profile",
+      "module_type": "social-media-douyin",
+      "config": {"sec_user_id": "self"},
+      "expect_validation_error": true
+    },
+    {
+      "name": "unknown fields fail validation",
+      "module_type": "social-media-douyin",
+      "config": {"sec_user_id": "id", "url": "https://example.com"},
+      "expect_validation_error": true
+    },
+    {
+      "name": "invalid timeout",
+      "module_type": "social-media-douyin",
+      "config": {"sec_user_id": "id", "timeout_seconds": 0},
+      "expect_validation_error": true
+    },
+    {
+      "name": "execution fails without browser bridge",
+      "module_type": "social-media-douyin",
+      "config": {"sec_user_id": "MS4w_test-id"},
+      "execute": {"success": false}
+    }
+  ]
+}

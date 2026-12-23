@@ -9,6 +9,7 @@ This directory contains the official monitor plugins and a source template. A mo
 | Directory | Module type | Current capability |
 | --- | --- | --- |
 | [`network`](network/README.en.md) | `http`, `tcp`, `dns`, `tls-certificate`, `icmp` | HTTP, TCP, DNS, TLS certificate, and ICMP network probes |
+| [`social-media`](social-media/README.en.md) | `social-media-douyin` | Douyin follower, work, cumulative like, and following counts from a logged-in browser |
 | [`template`](template/README.en.md) | `example` | Minimal Go implementation and a conformance suite |
 
 Each plugin is an independent Go module. A development host scans manifests below `plugins.source_dir`, skips `template`, builds the plugin, and runs it from `${storage.data_dir}/plugins/development`. A release host runs installed packages only.

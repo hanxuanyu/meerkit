@@ -148,12 +148,25 @@ Token 列表默认按创建时间倒序返回分页结果。`q` 会匹配名称�
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
 | GET | `/status-board` | 按监控分组的完整快照 |
+| GET | `/public/status-board/:token` | 仅返回链接授权范围内的只读看板快照 |
 | GET | `/status-board/sources?monitor_id=...` | 可选条件与结果来源 |
 | POST | `/status-board/items` | 创建看板项 |
 | GET/PATCH/DELETE | `/status-board/items/:id` | 看板项管理 |
 | GET WebSocket | `/status-board/ws` | 新记录和配置变更事件 |
 
 创建项至少需要 `name`、`monitor_id` 和 `source`。`history_limit` 范围为 20 到 200。
+
+创建和更新支持 `"visualization": {"type": "line"}`。所有来源支持 `status`（默认状态条）和 `stat`（指标卡）。数值来源还支持 `line`、`area`、`bar`、`scatter`。PATCH 省略该字段时保留原设置。
+
+管理与分享快照使用相同的查询参数。
+
+| 参数 | 说明 |
+| --- | --- |
+| `range` | 默认 `recent` 使用各项的 `history_limit`。时间模式可选 `1h`、`6h`、`24h`、`7d`、`30d`、`90d` 或 `custom` |
+| `from`、`to` | 自定义范围需同时提供两个 RFC 3339 时间戳，可省略 `range=custom`。按执行开始时间筛选，包含两端，跨度大于零且不超过 90 天。使用预设时请省略这两个参数 |
+| `max_points` | 时间模式的点数上限，范围 20 到 1000，默认 500 |
+
+例如 `GET /api/v1/status-board?range=24h&max_points=300`。时间模式返回 `window`，含 `from`、`to` 和 `max_points`。看板项的 `sample_count` 表示该区间执行总数，`sampled` 表示是否抽样，`current` 为区间最后一次执行的样本。带单位的结果返回 `unit`。样本 `approximate=true` 表示页面缩略值。无效范围返回 HTTP 400 和 `invalid_time_range`。
 
 ## 插件
 

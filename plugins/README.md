@@ -10,6 +10,7 @@
 | --- | --- | --- |
 | [`network`](network/README.md) | `http`、`tcp`、`dns`、`tls-certificate`、`icmp` | HTTP、TCP、DNS、TLS 证书和 ICMP 网络探测 |
 | [`browser-example`](browser-example/README.md) | `browser-example-element`、`browser-example-response` | 浏览器标签页复用、DOM 读取和网络响应捕获的完整示例 |
+| [`social-media`](social-media/README.md) | `social-media-douyin` | 通过已登录浏览器读取抖音粉丝、作品、累计获赞和关注计数 |
 | [`template`](template/README.md) | `example` | Go 插件最小实现和一致性测试套件 |
 
 每个插件是独立 Go 模块。宿主开发模式会扫描 `plugins.source_dir` 下的清单，跳过 `template`，构建插件并从 `${storage.data_dir}/plugins/development` 运行。正式版本只运行已安装的插件包。
@@ -56,6 +57,7 @@ bin/<goos>-<goarch>/...  # 清单声明的制品
 # 运行所有独立插件模块测试
 (cd plugins/network && go test ./...)
 (cd plugins/browser-example && go test ./...)
+(cd plugins/social-media && go test ./...)
 (cd plugins/template && go test ./...)
 
 # 让开发宿主自动构建并运行 Network 源码插件
