@@ -12,21 +12,33 @@ import (
 )
 
 func (s *Store) ImportConfiguration(ctx context.Context, input ConfigurationImport) (ConfigurationImportResult, error) {
+	if input.Data != nil {
+		if !input.Replace {
+			return ConfigurationImportResult{}, errors.New("business data can only be restored in replace mode")
+		}
+		if err := ValidateBusinessData(*input.Data, input.Monitors); err != nil {
+			return ConfigurationImportResult{}, err
+		}
+	}
 	s.systemConfigMu.Lock()
 	defer s.systemConfigMu.Unlock()
 
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.orm.BeginTx(ctx, nil)
 	if err != nil {
 		return ConfigurationImportResult{}, err
 	}
 	defer tx.Rollback()
 
-	versions, err := importRuntimeConfigTx(ctx, tx, input.Runtime, input.AdminKeyHash)
+	versions, err := importRuntimeConfigTx(ctx, tx.Tx, input.Runtime, input.AdminKeyHash)
 	if err != nil {
 		return ConfigurationImportResult{}, err
 	}
-	if input.Replace {
-		if err := clearTransferableConfigurationTx(ctx, tx, input.Monitors, input.NotificationChannels); err != nil {
+	if input.Data != nil {
+		if err := clearBusinessDataTx(ctx, tx.Tx); err != nil {
+			return ConfigurationImportResult{}, err
+		}
+	} else if input.Replace {
+		if err := clearTransferableConfigurationTx(ctx, tx.Tx, input.Monitors, input.NotificationChannels); err != nil {
 			return ConfigurationImportResult{}, err
 		}
 	}
@@ -34,23 +46,28 @@ func (s *Store) ImportConfiguration(ctx context.Context, input ConfigurationImpo
 		if channel.ID == core.BuiltInNotificationChannelID || channel.BuiltIn {
 			continue
 		}
-		if err := upsertNotificationChannelTx(ctx, tx, channel); err != nil {
+		if err := upsertNotificationChannelTx(ctx, tx.Tx, channel); err != nil {
 			return ConfigurationImportResult{}, fmt.Errorf("import notification channel %q: %w", channel.ID, err)
 		}
 	}
 	for _, monitor := range input.Monitors {
-		if err := upsertMonitorTx(ctx, tx, monitor); err != nil {
+		if err := upsertMonitorTx(ctx, tx.Tx, monitor); err != nil {
 			return ConfigurationImportResult{}, fmt.Errorf("import monitor %q: %w", monitor.ID, err)
 		}
 	}
 	for _, item := range input.StatusBoardItems {
-		if err := upsertStatusBoardItemTx(ctx, tx, item); err != nil {
+		if err := upsertStatusBoardItemTx(ctx, tx.Tx, item); err != nil {
 			return ConfigurationImportResult{}, fmt.Errorf("import status board item %q: %w", item.ID, err)
 		}
 	}
 	for _, share := range input.StatusBoardShares {
-		if err := upsertStatusBoardShareTx(ctx, tx, share); err != nil {
+		if err := upsertStatusBoardShareTx(ctx, tx.Tx, share); err != nil {
 			return ConfigurationImportResult{}, fmt.Errorf("import status board share %q: %w", share.ID, err)
+		}
+	}
+	if input.Data != nil {
+		if err := s.importBusinessDataTx(ctx, tx, *input.Data); err != nil {
+			return ConfigurationImportResult{}, err
 		}
 	}
 	if input.AdminKeyHash != "" {

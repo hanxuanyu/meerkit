@@ -31,9 +31,10 @@ import (
 const (
 	configBundleFormat       = "meerkit-config"
 	configBundleVersion      = 1
+	businessBundleVersion    = 2
 	configBundleFilename     = "meerkit-config.json"
-	maxConfigUploadBytes     = 10 << 20
-	maxConfigJSONBytes       = 20 << 20
+	maxConfigUploadBytes     = 64 << 20
+	maxConfigJSONBytes       = 256 << 20
 	maxConfigBundleEntries   = 8
 	configEncryptionKeyBytes = 32
 )
@@ -48,6 +49,7 @@ type configBundle struct {
 }
 
 type configBundleData struct {
+	Data                 *store.BusinessData        `json:"business_data,omitempty"`
 	Contents             []string                   `json:"contents"`
 	Runtime              app.RuntimeConfig          `json:"runtime"`
 	Monitors             []core.Monitor             `json:"monitors,omitempty"`
@@ -75,6 +77,7 @@ type encryptedPayload struct {
 }
 
 type configExportRequest struct {
+	Data                 bool   `json:"data"`
 	Encrypted            bool   `json:"encrypted"`
 	Monitors             bool   `json:"monitors"`
 	NotificationChannels bool   `json:"notification_channels"`
@@ -104,17 +107,18 @@ type configImportPreview struct {
 }
 
 type configExportSummary struct {
-	Encrypted                    bool `json:"encrypted"`
-	RuntimeTypes                 int  `json:"runtime_types"`
-	Monitors                     int  `json:"monitors"`
-	MonitorsIncluded             bool `json:"monitors_included"`
-	NotificationChannels         int  `json:"notification_channels"`
-	NotificationChannelsIncluded bool `json:"notification_channels_included"`
-	StatusBoardItems             int  `json:"status_board_items"`
-	StatusBoardItemsIncluded     bool `json:"status_board_items_included"`
-	StatusBoardShares            int  `json:"status_board_shares"`
-	StatusBoardSharesIncluded    bool `json:"status_board_shares_included"`
-	AdminKey                     bool `json:"admin_key"`
+	Data                         *businessDataCounts `json:"data,omitempty"`
+	Encrypted                    bool                `json:"encrypted"`
+	RuntimeTypes                 int                 `json:"runtime_types"`
+	Monitors                     int                 `json:"monitors"`
+	MonitorsIncluded             bool                `json:"monitors_included"`
+	NotificationChannels         int                 `json:"notification_channels"`
+	NotificationChannelsIncluded bool                `json:"notification_channels_included"`
+	StatusBoardItems             int                 `json:"status_board_items"`
+	StatusBoardItemsIncluded     bool                `json:"status_board_items_included"`
+	StatusBoardShares            int                 `json:"status_board_shares"`
+	StatusBoardSharesIncluded    bool                `json:"status_board_shares_included"`
+	AdminKey                     bool                `json:"admin_key"`
 }
 
 type configTransferItem struct {
@@ -129,6 +133,7 @@ type configTransferChanges struct {
 }
 
 type configTransferSummary struct {
+	Data                 *businessDataChanges  `json:"data,omitempty"`
 	Runtime              configTransferChanges `json:"runtime"`
 	Monitors             configTransferChanges `json:"monitors"`
 	NotificationChannels configTransferChanges `json:"notification_channels"`
@@ -144,6 +149,7 @@ type parsedConfigImport struct {
 }
 
 func (a *APIServer) exportConfiguration(c *gin.Context) {
+	extendTransferDeadline(c)
 	var request configExportRequest
 	if err := decodeBody(c.Writer, c.Request, &request); err != nil {
 		writeError(c.Writer, http.StatusBadRequest, "invalid_json", err.Error())
@@ -157,7 +163,10 @@ func (a *APIServer) exportConfiguration(c *gin.Context) {
 	}
 	bundle := configBundle{Format: configBundleFormat, Version: configBundleVersion, ExportedAt: time.Now().UTC(), Encrypted: request.Encrypted}
 	payload := configBundleData{Contents: []string{"runtime"}, Runtime: a.runtime.Snapshot()}
-	if request.Monitors {
+	if request.Data {
+		request.Monitors, request.NotificationChannels, request.StatusBoardItems, request.StatusBoardShares = true, true, true, true
+	}
+	if request.Monitors && !request.Data {
 		monitors, err := a.store.ListMonitors(c.Request.Context())
 		if err != nil {
 			writeError(c.Writer, http.StatusInternalServerError, "storage_error", err.Error())
@@ -168,7 +177,7 @@ func (a *APIServer) exportConfiguration(c *gin.Context) {
 		}
 		payload.Monitors, payload.Contents = monitors, append(payload.Contents, "monitors")
 	}
-	if request.NotificationChannels {
+	if request.NotificationChannels && !request.Data {
 		channels, err := a.store.ListChannels(c.Request.Context())
 		if err != nil {
 			writeError(c.Writer, http.StatusInternalServerError, "storage_error", err.Error())
@@ -182,7 +191,7 @@ func (a *APIServer) exportConfiguration(c *gin.Context) {
 		}
 		payload.Contents = append(payload.Contents, "notification_channels")
 	}
-	if request.StatusBoardItems {
+	if request.StatusBoardItems && !request.Data {
 		items, err := a.store.ListStatusBoardItems(c.Request.Context())
 		if err != nil {
 			writeError(c.Writer, http.StatusInternalServerError, "storage_error", err.Error())
@@ -193,7 +202,7 @@ func (a *APIServer) exportConfiguration(c *gin.Context) {
 		}
 		payload.StatusBoardItems, payload.Contents = items, append(payload.Contents, "status_board_items")
 	}
-	if request.StatusBoardShares {
+	if request.StatusBoardShares && !request.Data {
 		shares, err := a.store.ListStatusBoardShares(c.Request.Context())
 		if err != nil {
 			writeError(c.Writer, http.StatusInternalServerError, "storage_error", err.Error())
@@ -202,7 +211,7 @@ func (a *APIServer) exportConfiguration(c *gin.Context) {
 		payload.StatusBoardShares = configBundleSharesFromDomain(shares)
 		payload.Contents = append(payload.Contents, "status_board_shares")
 	}
-	if request.AdminKey {
+	if request.AdminKey && !request.Data {
 		hash, err := a.store.AdminKeyHash(c.Request.Context())
 		if err != nil {
 			writeError(c.Writer, http.StatusInternalServerError, "storage_error", err.Error())
@@ -214,6 +223,25 @@ func (a *APIServer) exportConfiguration(c *gin.Context) {
 		}
 		payload.AdminKeyHash = hash
 		payload.Contents = append(payload.Contents, "admin_key")
+	}
+	if request.Data {
+		snapshot, err := a.store.ExportBusinessData(c.Request.Context())
+		if err != nil {
+			writeError(c.Writer, http.StatusInternalServerError, "storage_error", err.Error())
+			return
+		}
+		payload.Runtime, payload.Monitors, payload.NotificationChannels, payload.StatusBoardItems, payload.StatusBoardShares = snapshot.Runtime, snapshot.Monitors, snapshot.Channels, snapshot.Items, configBundleSharesFromDomain(snapshot.Shares)
+		payload.Data = &snapshot.Data
+		payload.Contents = append(payload.Contents, "monitors", "notification_channels", "status_board_items", "status_board_shares", "business_data")
+		bundle.Version = businessBundleVersion
+		if request.AdminKey {
+			if snapshot.AdminKeyHash == "" {
+				writeError(c.Writer, http.StatusBadRequest, "admin_key_unavailable", "当前尚未设置管理员密钥")
+				return
+			}
+			payload.AdminKeyHash = snapshot.AdminKeyHash
+			payload.Contents = append(payload.Contents, "admin_key")
+		}
 	}
 	if request.Encrypted {
 		encoded, err := json.Marshal(payload)
@@ -235,6 +263,10 @@ func (a *APIServer) exportConfiguration(c *gin.Context) {
 		writeError(c.Writer, http.StatusInternalServerError, "encoding_failed", err.Error())
 		return
 	}
+	if len(data) > maxConfigJSONBytes {
+		writeError(c.Writer, http.StatusRequestEntityTooLarge, "backup_too_large", "备份内容超过 256 MB 限制")
+		return
+	}
 	var archive bytes.Buffer
 	zipWriter := zip.NewWriter(&archive)
 	entry, err := zipWriter.Create(configBundleFilename)
@@ -250,7 +282,12 @@ func (a *APIServer) exportConfiguration(c *gin.Context) {
 		writeError(c.Writer, http.StatusInternalServerError, "archive_failed", err.Error())
 		return
 	}
+	if archive.Len() > maxConfigUploadBytes {
+		writeError(c.Writer, http.StatusRequestEntityTooLarge, "backup_too_large", "备份压缩包超过 64 MB 限制")
+		return
+	}
 	exportSummary, _ := json.Marshal(configExportSummary{
+		Data:                         countBusinessData(payload.Data),
 		Encrypted:                    request.Encrypted,
 		RuntimeTypes:                 6,
 		Monitors:                     len(payload.Monitors),
@@ -270,6 +307,7 @@ func (a *APIServer) exportConfiguration(c *gin.Context) {
 }
 
 func (a *APIServer) previewConfigurationImport(c *gin.Context) {
+	extendTransferDeadline(c)
 	parsed, ok := a.parseConfigurationImport(c)
 	if !ok {
 		return
@@ -283,11 +321,16 @@ func (a *APIServer) previewConfigurationImport(c *gin.Context) {
 }
 
 func (a *APIServer) importConfiguration(c *gin.Context) {
+	extendTransferDeadline(c)
 	parsed, ok := a.parseConfigurationImport(c)
 	if !ok {
 		return
 	}
 	payload, mode := parsed.Payload, parsed.Mode
+	if payload.Data != nil && c.PostForm("confirm_replace") != "true" {
+		writeError(c.Writer, http.StatusBadRequest, "confirmation_required", "请确认清空现有业务配置和全部执行、通知历史后恢复备份")
+		return
+	}
 	summary, err := a.buildConfigImportSummary(c.Request.Context(), *payload, mode == "replace")
 	if err != nil {
 		writeError(c.Writer, http.StatusInternalServerError, "storage_error", err.Error())
@@ -295,13 +338,21 @@ func (a *APIServer) importConfiguration(c *gin.Context) {
 	}
 	adminHash := payload.AdminKeyHash
 	config := payload.Runtime
-	_, err = a.runtime.Import(c.Request.Context(), config, func(ctx context.Context, domains map[string]json.RawMessage) (map[string]int, error) {
-		result, err := a.store.ImportConfiguration(ctx, store.ConfigurationImport{Runtime: domains, Monitors: payload.Monitors, NotificationChannels: payload.NotificationChannels, StatusBoardItems: payload.StatusBoardItems, StatusBoardShares: configBundleSharesToDomain(payload.StatusBoardShares), Replace: mode == "replace", AdminKeyHash: adminHash})
-		if err != nil {
-			return nil, err
-		}
-		return result.Versions, nil
-	})
+	restore := func() error {
+		_, importErr := a.runtime.Import(c.Request.Context(), config, func(ctx context.Context, domains map[string]json.RawMessage) (map[string]int, error) {
+			result, err := a.store.ImportConfiguration(ctx, store.ConfigurationImport{Runtime: domains, Monitors: payload.Monitors, NotificationChannels: payload.NotificationChannels, StatusBoardItems: payload.StatusBoardItems, StatusBoardShares: configBundleSharesToDomain(payload.StatusBoardShares), Replace: mode == "replace", AdminKeyHash: adminHash, Data: payload.Data})
+			if err != nil {
+				return nil, err
+			}
+			return result.Versions, nil
+		})
+		return importErr
+	}
+	if a.runner != nil {
+		err = a.runner.WithPausedExecutions(c.Request.Context(), restore)
+	} else {
+		err = restore()
+	}
 	if err != nil {
 		writeError(c.Writer, http.StatusBadRequest, "import_failed", err.Error())
 		return
@@ -326,7 +377,7 @@ func (a *APIServer) parseConfigurationImport(c *gin.Context) (*parsedConfigImpor
 		return nil, false
 	}
 	if header.Size > maxConfigUploadBytes {
-		writeError(c.Writer, http.StatusRequestEntityTooLarge, "file_too_large", "配置文件不能超过 10 MB")
+		writeError(c.Writer, http.StatusRequestEntityTooLarge, "file_too_large", "备份文件不能超过 64 MB")
 		return nil, false
 	}
 	file, err := header.Open()
@@ -337,7 +388,7 @@ func (a *APIServer) parseConfigurationImport(c *gin.Context) (*parsedConfigImpor
 	defer file.Close()
 	archive, err := io.ReadAll(io.LimitReader(file, maxConfigUploadBytes+1))
 	if err != nil || len(archive) > maxConfigUploadBytes {
-		writeError(c.Writer, http.StatusRequestEntityTooLarge, "file_too_large", "配置文件不能超过 10 MB")
+		writeError(c.Writer, http.StatusRequestEntityTooLarge, "file_too_large", "备份文件不能超过 64 MB")
 		return nil, false
 	}
 	bundle, err := readConfigBundle(archive)
@@ -348,6 +399,10 @@ func (a *APIServer) parseConfigurationImport(c *gin.Context) (*parsedConfigImpor
 	payload, err := decodeConfigBundle(bundle, key)
 	if err != nil {
 		writeError(c.Writer, http.StatusBadRequest, "invalid_bundle", err.Error())
+		return nil, false
+	}
+	if payload.Data != nil && mode != "replace" {
+		writeError(c.Writer, http.StatusBadRequest, "replace_required", "包含业务数据的备份仅支持覆盖导入，请选择覆盖模式")
 		return nil, false
 	}
 	adminHash := payload.AdminKeyHash
@@ -438,6 +493,13 @@ func (a *APIServer) buildConfigImportSummary(ctx context.Context, payload config
 	if payload.AdminKeyHash != "" {
 		summary.AdminKey.Overwritten = []configTransferItem{{ID: "administrator_access_key", Name: "管理员密钥"}}
 	}
+	if payload.Data != nil {
+		existing, err := a.store.CountBusinessData(ctx)
+		if err != nil {
+			return summary, err
+		}
+		summary.Data = &businessDataChanges{Incoming: *countBusinessData(payload.Data), Deleted: existing}
+	}
 	return summary, nil
 }
 
@@ -526,7 +588,9 @@ func (a *APIServer) validateConfigBundle(c *gin.Context, bundle configBundleData
 				}
 			}
 		}
-		monitor.RuntimeState = json.RawMessage(`{}`)
+		if bundle.Data == nil {
+			monitor.RuntimeState = json.RawMessage(`{}`)
+		}
 		if monitor.CreatedAt.IsZero() {
 			monitor.CreatedAt = now
 		}
@@ -577,7 +641,9 @@ func (a *APIServer) validateConfigBundle(c *gin.Context, bundle configBundleData
 		if err := statusboard.NormalizeVisualization(item); err != nil {
 			return fmt.Errorf("看板项 %q: %w", item.ID, err)
 		}
-		item.RuntimeState = core.StatusItemRuntimeState{Rules: map[string]core.TrendRuleState{}}
+		if bundle.Data == nil {
+			item.RuntimeState = core.StatusItemRuntimeState{Rules: map[string]core.TrendRuleState{}}
+		}
 		if item.CreatedAt.IsZero() {
 			item.CreatedAt = now
 		}
@@ -679,6 +745,9 @@ func (a *APIServer) validateConfigBundle(c *gin.Context, bundle configBundleData
 			share.CreatedAt = now
 		}
 	}
+	if bundle.Data != nil {
+		return store.ValidateBusinessData(*bundle.Data, bundle.Monitors)
+	}
 	return nil
 }
 
@@ -691,10 +760,15 @@ func readConfigBundle(data []byte) (configBundle, error) {
 		return configBundle{}, errors.New("ZIP 内容数量无效")
 	}
 	var payload []byte
+	found := false
 	for _, file := range archive.File {
 		if file.Name != configBundleFilename || file.FileInfo().IsDir() {
 			continue
 		}
+		if found {
+			return configBundle{}, errors.New("ZIP 中包含重复配置清单")
+		}
+		found = true
 		if file.UncompressedSize64 > maxConfigJSONBytes {
 			return configBundle{}, errors.New("配置内容超过大小限制")
 		}
@@ -716,6 +790,7 @@ func readConfigBundle(data []byte) (configBundle, error) {
 	}
 	decoder := json.NewDecoder(bytes.NewReader(payload))
 	decoder.DisallowUnknownFields()
+	decoder.UseNumber()
 	var bundle configBundle
 	if err := decoder.Decode(&bundle); err != nil {
 		return configBundle{}, errors.New("配置清单 JSON 无效")
@@ -724,7 +799,7 @@ func readConfigBundle(data []byte) (configBundle, error) {
 	if err := decoder.Decode(&extra); !errors.Is(err, io.EOF) {
 		return configBundle{}, errors.New("配置清单包含额外内容")
 	}
-	if bundle.Format != configBundleFormat || bundle.Version != configBundleVersion {
+	if bundle.Format != configBundleFormat || (bundle.Version != configBundleVersion && bundle.Version != businessBundleVersion) {
 		return configBundle{}, errors.New("不支持的配置包版本")
 	}
 	if bundle.Encrypted {
@@ -755,13 +830,26 @@ func decodeConfigBundle(bundle configBundle, password string) (*configBundleData
 	}
 	contents := make(map[string]bool, len(payload.Contents))
 	for _, value := range payload.Contents {
-		if value != "runtime" && value != "monitors" && value != "notification_channels" && value != "status_board_items" && value != "status_board_shares" && value != "admin_key" {
+		if value != "runtime" && value != "monitors" && value != "notification_channels" && value != "status_board_items" && value != "status_board_shares" && value != "admin_key" && value != "business_data" {
 			return nil, fmt.Errorf("配置包包含未知内容：%s", value)
 		}
 		if contents[value] {
 			return nil, errors.New("配置包内容重复")
 		}
 		contents[value] = true
+	}
+	if contents["business_data"] != (payload.Data != nil) {
+		return nil, errors.New("业务数据与清单不一致")
+	}
+	if payload.Data != nil {
+		if bundle.Version < businessBundleVersion {
+			return nil, errors.New("业务备份需要版本 2")
+		}
+		for _, required := range []string{"monitors", "notification_channels", "status_board_items", "status_board_shares"} {
+			if !contents[required] {
+				return nil, errors.New("业务备份必须包含全部业务配置")
+			}
+		}
 	}
 	if !contents["runtime"] {
 		return nil, errors.New("配置包必须包含动态配置")
@@ -778,6 +866,7 @@ func decodeConfigBundle(bundle configBundle, password string) (*configBundleData
 func decodeStrictJSON(data []byte, target any) error {
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
+	decoder.UseNumber()
 	if err := decoder.Decode(target); err != nil {
 		return err
 	}

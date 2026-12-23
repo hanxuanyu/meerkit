@@ -11,7 +11,7 @@ WEB_DIR ?= web
 DOCS_DIR ?= docs
 PLUGIN_OUTPUT ?= dist/plugins
 RELEASE_OUTPUT ?= dist/releases
-TARGETS ?= $(shell $(GO) env GOOS)/$(shell $(GO) env GOARCH)
+TARGETS ?= darwin/amd64,darwin/arm64,linux/amd64,linux/arm64,windows/amd64,windows/arm64
 PLUGIN ?=
 KEY_PREFIX ?= keys/meerkit-official
 SIGN_KEY ?= $(MEERKIT_PLUGIN_SIGN_KEY)
@@ -24,7 +24,7 @@ DEV_BACKEND_WAIT_SECONDS ?= 60
 
 .PHONY: help deps dev dev-backend dev-frontend dev-tools frontend-build prepare-frontend-assets \
 	docs-dev docs-build docs-preview \
-	package-plugins package-plugin package-release plugins release generate-key keygen clean reset
+	package package-plugins package-plugin package-release plugins release generate-key keygen clean reset
 
 help:
 	@printf '%s\n' \
@@ -41,12 +41,14 @@ help:
 		'  make docs-preview       Preview the built documentation site' \
 		'  make package-plugins    Package all publishable plugins' \
 		'  make package-plugin     Package PLUGIN=<plugin directory>' \
+		'  make package            Build complete production archives for all six targets' \
 		'  make package-release    Build complete production archives' \
 		'  make generate-key       Generate an Ed25519 signing key pair' \
 		'  make clean              Remove generated build artifacts' \
 		'  make reset              Remove build artifacts and local runtime state' \
 		'' \
 		'Common overrides:' \
+		'  Default targets: darwin, linux, windows on amd64 and arm64' \
 		'  TARGETS=linux/amd64,linux/arm64  SIGN_KEY=path  KEY_ID=name' \
 		'  VERSION=v0.1.0  KEY_PREFIX=keys/meerkit-official' \
 		'  BACKEND_ARGS="--config config.yaml"  FRONTEND_ARGS="--host 0.0.0.0"' \
@@ -178,5 +180,6 @@ reset: clean
 	@printf '%s\n' 'Project reset complete; keys/ and installed dependencies were preserved.'
 
 plugins: package-plugins
+package: package-release
 release: package-release
 keygen: generate-key

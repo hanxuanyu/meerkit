@@ -144,7 +144,7 @@ func TestReadConfigBundleRejectsInvalidFormatAndExtraJSON(t *testing.T) {
 	if _, err := readConfigBundle(zipConfigForTest(t, invalid)); err == nil {
 		t.Fatal("bundle with extra JSON was accepted")
 	}
-	valid.Version++
+	valid.Version = businessBundleVersion + 1
 	data, _ = json.Marshal(valid)
 	if _, err := readConfigBundle(zipConfigForTest(t, data)); err == nil {
 		t.Fatal("unsupported bundle version was accepted")
@@ -225,10 +225,15 @@ func TestCompareConfigTransferItemsReflectsImportMode(t *testing.T) {
 	}
 }
 
-func configImportRequestForTest(t *testing.T, path string, archive []byte, mode, encryptionKey string) *http.Request {
+func configImportRequestForTest(t *testing.T, path string, archive []byte, mode, encryptionKey string, confirmed ...bool) *http.Request {
 	t.Helper()
 	var requestBody bytes.Buffer
 	form := multipart.NewWriter(&requestBody)
+	if len(confirmed) > 0 && confirmed[0] {
+		if err := form.WriteField("confirm_replace", "true"); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if err := form.WriteField("mode", mode); err != nil {
 		t.Fatal(err)
 	}

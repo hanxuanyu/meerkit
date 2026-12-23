@@ -121,6 +121,7 @@ type ConfigurationImport struct {
 	StatusBoardShares    []core.StatusBoardShare
 	Replace              bool
 	AdminKeyHash         string
+	Data                 *BusinessData
 }
 
 type ConfigurationImportResult struct {
@@ -129,6 +130,8 @@ type ConfigurationImportResult struct {
 
 type ConfigurationTransferRepository interface {
 	ImportConfiguration(context.Context, ConfigurationImport) (ConfigurationImportResult, error)
+	ExportBusinessData(context.Context) (BusinessSnapshot, error)
+	CountBusinessData(context.Context) (BusinessDataCounts, error)
 	AdminKeyHash(context.Context) (string, error)
 }
 

@@ -69,7 +69,7 @@ Meerkit 的打包器只构建仓库内的 Go 插件。第三方语言维护者�
 | `make docs-build` | 构建静态文档站点 |
 | `go test ./...` | 运行根 Go 模块测试 |
 | `make package-plugins` | 打包全部可发布的官方插件 |
-| `make package-release VERSION=v0.1.0` | 构建宿主、检查工具与官方插件发布包 |
+| `make package VERSION=v0.1.0` | 为 macOS、Linux、Windows 的 amd64 和 arm64 构建发布包，可通过 `TARGETS` 指定目标 |
 | `meerkit admin reset-key --key '...'` | 重置管理员密钥并撤销现有会话 |
 
 运行 `make help` 或 `go run . --help` 查看完整参数。

@@ -239,7 +239,7 @@ const transferOptions = [
 ];
 
 function ConfigExportDialog({ open, onOpenChange }) {
-  const [selected, setSelected] = useState({ monitors: true, notification_channels: true, status_board_items: true, status_board_shares: true, admin_key: false });
+  const [selected, setSelected] = useState({ monitors: true, notification_channels: true, status_board_items: true, status_board_shares: true, admin_key: false, data: false });
   const [encryptionKey, setEncryptionKey] = useState("");
   const [confirmation, setConfirmation] = useState("");
   const [encrypted, setEncrypted] = useState(true);
@@ -272,23 +272,25 @@ function ConfigExportDialog({ open, onOpenChange }) {
       URL.revokeObjectURL(url);
       setBusy(false);
       close(true);
-      toast.success("配置包已导出", { description: formatExportSummary(summary || { ...selected, encrypted, runtime_types: 5 }), duration: 9000 });
+      toast.success(selected.data ? "业务数据备份已导出" : "配置包已导出", { description: formatExportSummary(summary || { ...selected, encrypted, runtime_types: 6 }), duration: 9000 });
     } catch (exportError) { toast.error(exportError.message); } finally { setBusy(false); }
   };
 
   return <Dialog open={open} onOpenChange={(nextOpen) => nextOpen ? onOpenChange(true) : close()}>
     <DialogContent className="config-transfer-dialog">
-      <DialogHeader><div className="config-transfer-heading"><Upload size={20} /><div><DialogTitle>导出配置</DialogTitle><DialogDescription>动态配置始终包含，可附加其他应用配置。</DialogDescription></div></div></DialogHeader>
+      <DialogHeader><div className="config-transfer-heading"><Upload size={20} /><div><DialogTitle>导出配置与数据</DialogTitle><DialogDescription>使用数据库无关的备份格式，支持 SQLite 与 MySQL 实例间迁移。</DialogDescription></div></div></DialogHeader>
       <form onSubmit={submit}>
         <div className="modal-body config-transfer-body">
           <div className={`config-export-encryption${encrypted ? " is-encrypted" : " is-plain"}`}><span className="config-transfer-option-icon">{encrypted ? <LockKeyhole size={16} /> : <LockOpen size={16} />}</span><span><strong>{encrypted ? "加密整个配置包" : "不加密配置包"}</strong><small>{encrypted ? "所有导出内容使用同一密码加密" : "所有导出内容将以明文保存"}</small></span><Switch checked={encrypted} onCheckedChange={(checked) => { setEncrypted(checked); setUnencryptedConfirmed(false); }} aria-label="加密整个配置包" /></div>
+          <TransferOption checked={selected.data} icon={Database} label="完整业务数据备份" description="包含全部业务配置、执行历史、通知记录、运行状态和模块描述。恢复时须覆盖导入。" onCheckedChange={(checked) => setSelected((current) => ({ ...current, ...(checked ? { monitors: true, notification_channels: true, status_board_items: true, status_board_shares: true } : {}), data: Boolean(checked) }))} />
+          <p className="text-sm text-muted-foreground">不包含插件安装文件、数据库连接配置、API 令牌和登录会话。迁移前请在目标实例安装相应插件。</p>
           <div className="config-transfer-options-grid">
             <TransferOption checked disabled icon={Database} label="动态配置" description="导入时始终整体替换，不参与合并" />
-            {transferOptions.map((option) => <TransferOption key={option.key} checked={selected[option.key]} icon={option.icon} label={option.label} description={option.description} sensitive={option.sensitive} onCheckedChange={(checked) => setSelected((current) => ({ ...current, [option.key]: Boolean(checked) }))} />)}
-            <TransferOption checked={selected.admin_key} icon={KeyRound} label="管理员密钥" description="加密保存密钥哈希，导入后现有会话失效" sensitive onCheckedChange={(checked) => setSelected((current) => ({ ...current, admin_key: Boolean(checked) }))} />
+            {transferOptions.map((option) => <TransferOption key={option.key} checked={selected[option.key]} disabled={selected.data} icon={option.icon} label={option.label} description={option.description} sensitive={option.sensitive} onCheckedChange={(checked) => setSelected((current) => ({ ...current, [option.key]: Boolean(checked) }))} />)}
+            <TransferOption checked={selected.admin_key} icon={KeyRound} label="管理员密钥" description="包含密钥哈希，导入后现有会话失效" sensitive onCheckedChange={(checked) => setSelected((current) => ({ ...current, admin_key: Boolean(checked) }))} />
           </div>
           {encrypted && <div className="config-transfer-key-fields"><label><span>配置包密码</span><PasswordInput autoFocus minLength={12} autoComplete="new-password" value={encryptionKey} onChange={(event) => setEncryptionKey(event.target.value)} required /></label><label><span>确认配置包密码</span><PasswordInput minLength={12} autoComplete="new-password" value={confirmation} onChange={(event) => setConfirmation(event.target.value)} required /></label>{confirmation && encryptionKey !== confirmation && <p>两次输入的配置包密码不一致</p>}</div>}
-          {!encrypted && <div className="config-transfer-warning is-danger config-unencrypted-warning"><AlertTriangle size={17} /><div><strong>配置包将不加密</strong><span>动态配置、监控参数、通知凭据、共享链接令牌和管理员密钥（如选择）都可能以明文保存。请仅存放在可信位置。</span><label><Checkbox checked={unencryptedConfirmed} onCheckedChange={(checked) => setUnencryptedConfirmed(Boolean(checked))} /><em>我已了解未加密导出的风险</em></label></div></div>}
+          {!encrypted && <div className="config-transfer-warning is-danger config-unencrypted-warning"><AlertTriangle size={17} /><div><strong>配置包将不加密</strong><span>动态配置、监控参数、历史数据、通知凭据、共享链接令牌和管理员密钥（如选择）都可能以明文保存。请仅存放在可信位置。</span><label><Checkbox checked={unencryptedConfirmed} onCheckedChange={(checked) => setUnencryptedConfirmed(Boolean(checked))} /><em>我已了解未加密导出的风险</em></label></div></div>}
         </div>
         <DialogFooter><Button type="button" variant="ghost" onClick={() => close()} disabled={busy}>取消</Button><Button type="submit" variant={encrypted ? "default" : "destructive"} disabled={busy || !keyValid || (!encrypted && !unencryptedConfirmed)}>{busy ? "正在导出..." : <><Upload size={15} />导出压缩包</>}</Button></DialogFooter>
       </form>
@@ -308,16 +310,17 @@ function ConfigImportDialog({ open, onOpenChange, onImported }) {
   const [dragging, setDragging] = useState(false);
   const [busy, setBusy] = useState(false);
   const [preview, setPreview] = useState(null);
+  const [replaceConfirmed, setReplaceConfirmed] = useState(false);
 
   const chooseFile = (value) => {
     if (!value) return;
     if (!value.name.toLowerCase().endsWith(".zip")) { toast.error("请选择 ZIP 配置文件"); return; }
-    if (value.size > 10 * 1024 * 1024) { toast.error("配置文件不能超过 10 MB"); return; }
-    setFile(value); setPreview(null);
+    if (value.size > 64 * 1024 * 1024) { toast.error("备份文件不能超过 64 MB"); return; }
+    setFile(value); setPreview(null); setReplaceConfirmed(false);
   };
   const close = (force = false) => {
     if (busy && !force) return;
-    setFile(null); setMode("merge"); setEncryptionKey(""); setDragging(false); setPreview(null);
+    setFile(null); setReplaceConfirmed(false); setMode("merge"); setEncryptionKey(""); setDragging(false); setPreview(null);
     if (inputRef.current) inputRef.current.value = "";
     onOpenChange(false);
   };
@@ -325,6 +328,7 @@ function ConfigImportDialog({ open, onOpenChange, onImported }) {
     const body = new FormData();
     body.append("file", file);
     body.append("mode", mode);
+    body.append("confirm_replace", String(replaceConfirmed));
     body.append("encryption_key", encryptionKey);
     return body;
   };
@@ -342,26 +346,27 @@ function ConfigImportDialog({ open, onOpenChange, onImported }) {
       if (!result.admin_key_imported) await onImported();
       setBusy(false);
       close(true);
-      toast.success(mode === "replace" ? "配置已完全覆盖" : "配置已合并导入", { description: formatImportSummary(result.summary, result.admin_key_imported), duration: 12000 });
+      toast.success(mode === "replace" ? "配置与所选数据已覆盖" : "配置已合并导入", { description: formatImportSummary(result.summary, result.admin_key_imported), duration: 12000 });
       if (result.admin_key_imported) window.setTimeout(() => window.dispatchEvent(new CustomEvent("meerkit:unauthorized")), 4000);
     } catch (importError) { toast.error(importError.message); } finally { setBusy(false); }
   };
 
   return <Dialog open={open} onOpenChange={(nextOpen) => nextOpen ? onOpenChange(true) : close()}>
     <DialogContent className="config-transfer-dialog config-import-dialog">
-      <DialogHeader><div className="config-transfer-heading">{preview ? <FileCheck2 size={20} /> : <Download size={20} />}<div><DialogTitle>{preview ? "确认导入变更" : "导入配置"}</DialogTitle><DialogDescription>{preview ? "核对即将新增、覆盖和删除的配置项。" : "上传由 Meerkit 导出的 ZIP 配置包。"}</DialogDescription></div></div></DialogHeader>
+      <DialogHeader><div className="config-transfer-heading">{preview ? <FileCheck2 size={20} /> : <Download size={20} />}<div><DialogTitle>{preview ? "确认导入变更" : "导入配置"}</DialogTitle><DialogDescription>{preview ? "核对配置变更以及将恢复和清空的历史数据数量。" : "上传 Meerkit 导出的 ZIP 配置包或业务数据备份。"}</DialogDescription></div></div></DialogHeader>
       <form onSubmit={submit}>
         <div className="modal-body config-transfer-body">
           <input ref={inputRef} className="sr-only" type="file" accept=".zip,application/zip" onChange={(event) => chooseFile(event.target.files?.[0])} />
           <button className={`config-import-dropzone${dragging ? " is-dragging" : ""}${preview ? " is-locked" : ""}`} type="button" disabled={Boolean(preview)} onClick={() => inputRef.current?.click()} onDragEnter={(event) => { event.preventDefault(); if (!preview) setDragging(true); }} onDragOver={(event) => event.preventDefault()} onDragLeave={(event) => { event.preventDefault(); setDragging(false); }} onDrop={(event) => { event.preventDefault(); setDragging(false); if (!preview) chooseFile(event.dataTransfer.files?.[0]); }}>
-            <FileArchive size={24} /><span>{file ? <><strong>{file.name}</strong><small>{formatFileSize(file.size)}</small></> : <><strong>拖拽配置包到此处</strong><small>或点击选择 ZIP 文件，最大 10 MB</small></>}</span>
+            <FileArchive size={24} /><span>{file ? <><strong>{file.name}</strong><small>{formatFileSize(file.size)}</small></> : <><strong>拖拽配置包到此处</strong><small>或点击选择 ZIP 文件，最大 64 MB</small></>}</span>
           </button>
-          <fieldset className="config-import-mode" disabled={Boolean(preview)}><legend>导入方式</legend><label className={mode === "merge" ? "is-selected" : ""}><input type="radio" name="import-mode" value="merge" checked={mode === "merge"} onChange={() => { setMode("merge"); setPreview(null); }} /><span><strong>合并</strong><small>不同 ID 新增，相同 ID 覆盖</small></span></label><label className={mode === "replace" ? "is-selected" : ""}><input type="radio" name="import-mode" value="replace" checked={mode === "replace"} onChange={() => { setMode("replace"); setPreview(null); }} /><span><strong>覆盖</strong><small>清空业务配置后完全替换</small></span></label></fieldset>
-          {mode === "replace" && <div className="config-transfer-warning is-danger"><AlertTriangle size={16} /><span>覆盖会清空现有监控项、状态看板、共享链接和非内置通知渠道。执行记录、站内通知不会从配置包导入。</span></div>}
-          <label className="config-import-key"><span>配置包密码 <small>导入加密包时必填</small></span><PasswordInput autoComplete="current-password" value={encryptionKey} disabled={Boolean(preview)} onChange={(event) => { setEncryptionKey(event.target.value); setPreview(null); }} placeholder="未加密配置包可留空" /></label>
+          <fieldset className="config-import-mode" disabled={Boolean(preview)}><legend>导入方式</legend><label className={mode === "merge" ? "is-selected" : ""}><input type="radio" name="import-mode" value="merge" checked={mode === "merge"} onChange={() => { setMode("merge"); setPreview(null); setReplaceConfirmed(false); }} /><span><strong>合并</strong><small>不同 ID 新增，相同 ID 覆盖</small></span></label><label className={mode === "replace" ? "is-selected" : ""}><input type="radio" name="import-mode" value="replace" checked={mode === "replace"} onChange={() => { setMode("replace"); setPreview(null); setReplaceConfirmed(false); }} /><span><strong>覆盖</strong><small>替换业务配置，可恢复完整业务备份</small></span></label></fieldset>
+          {mode === "replace" && <div className="config-transfer-warning is-danger"><AlertTriangle size={16} /><span>覆盖会替换全部业务配置。若备份包含业务数据，还会清空全部执行历史、通知记录和模块描述后恢复备份。配置包未包含的业务配置也会被删除。请先备份当前实例。</span></div>}
+          <label className="config-import-key"><span>配置包密码 <small>导入加密包时必填</small></span><PasswordInput autoComplete="current-password" value={encryptionKey} disabled={Boolean(preview)} onChange={(event) => { setEncryptionKey(event.target.value); setPreview(null); setReplaceConfirmed(false); }} placeholder="未加密配置包可留空" /></label>
           {preview && <ConfigImportPreview preview={preview} />}
+          {preview?.summary?.data && <label className="config-transfer-warning is-danger"><Checkbox checked={replaceConfirmed} onCheckedChange={(checked) => setReplaceConfirmed(Boolean(checked))} /><span>我确认清空目标实例的业务配置及全部执行、通知历史，再恢复此备份。此操作无法撤销。</span></label>}
         </div>
-        <DialogFooter>{preview && <Button type="button" variant="ghost" onClick={() => setPreview(null)} disabled={busy}>修改选项</Button>}<Button type="button" variant="ghost" onClick={() => close()} disabled={busy}>取消</Button><Button type="submit" disabled={busy || !file} variant={preview && mode === "replace" ? "destructive" : "default"}>{busy ? (preview ? "正在导入..." : "正在分析...") : preview ? <><Download size={15} />确认导入</> : <><FileCheck2 size={15} />预览变更</>}</Button></DialogFooter>
+        <DialogFooter>{preview && <Button type="button" variant="ghost" onClick={() => { setPreview(null); setReplaceConfirmed(false); }} disabled={busy}>修改选项</Button>}<Button type="button" variant="ghost" onClick={() => close()} disabled={busy}>取消</Button><Button type="submit" disabled={busy || !file || (Boolean(preview?.summary?.data) && !replaceConfirmed)} variant={preview && mode === "replace" ? "destructive" : "default"}>{busy ? (preview ? "正在导入..." : "正在分析...") : preview ? <><Download size={15} />确认导入</> : <><FileCheck2 size={15} />预览变更</>}</Button></DialogFooter>
       </form>
     </DialogContent>
   </Dialog>;
@@ -388,6 +393,7 @@ function ConfigImportPreview({ preview }) {
   const exportedAt = preview.exported_at ? new Date(preview.exported_at).toLocaleString("zh-CN", { hour12: false }) : "未知";
   return <section className="config-import-preview" aria-label="导入变更预览">
     <div className="config-import-preview-heading"><div><strong>变更预览</strong><span>{preview.encrypted ? "加密配置包" : "未加密配置包"} · 导出于 {exportedAt}</span></div><div className="config-import-preview-totals"><span className="is-added">新增 {totals.added}</span><span className="is-overwritten">覆盖 {totals.overwritten}</span><span className="is-deleted">删除 {totals.deleted}</span></div></div>
+    {preview.summary?.data && <div className="config-transfer-warning is-danger"><Database size={16} /><div><strong>业务数据覆盖恢复</strong><p>清空当前执行记录 {preview.summary.data.deleted.records} 条、通知记录 {preview.summary.data.deleted.deliveries} 条、模块描述 {preview.summary.data.deleted.descriptors} 项。</p><p>恢复执行记录 {preview.summary.data.incoming.records} 条、通知记录 {preview.summary.data.incoming.deliveries} 条、模块描述 {preview.summary.data.incoming.descriptors} 项。</p><p>恢复期间暂停本实例的监控执行。插件文件、API 令牌和数据库连接配置保持不变。</p></div></div>}
     <div className="config-import-preview-sections">{sections.map(({ key, label, icon: Icon, changes }) => <div className="config-import-preview-section" key={key}><div className="config-import-preview-section-title"><Icon size={14} /><strong>{label}</strong><span>{countChanges(changes)} 项变更</span></div>{importChangeKinds.map((kind) => <ConfigChangeGroup key={kind.key} kind={kind} items={changes[kind.key] || []} />)}</div>)}</div>
   </section>;
 }
@@ -415,16 +421,18 @@ function formatImportSummary(summary, adminKeyImported) {
     const parts = importChangeKinds.map((kind) => [kind.label, changes[kind.key]?.length || 0]).filter(([, count]) => count > 0).map(([label, count]) => `${label} ${count}`);
     return parts.length ? `${section.label}：${parts.join("、")}` : "";
   }).filter(Boolean);
+  if (summary?.data) sections.push(`已恢复执行记录 ${summary.data.incoming.records} 条、通知记录 ${summary.data.incoming.deliveries} 条`);
   if (adminKeyImported) sections.push("管理员密钥已替换，即将返回登录页");
   return sections.join("；") || "配置内容无业务项变更";
 }
 
 function formatExportSummary(summary = {}) {
-  const parts = [`动态配置 ${summary.runtime_types || 5} 类`];
+  const parts = [`动态配置 ${summary.runtime_types || 6} 类`];
   parts.push(formatExportCategory("监控项", summary.monitors, summary.monitors_included ?? summary.monitors));
   parts.push(formatExportCategory("通知渠道", summary.notification_channels, summary.notification_channels_included ?? summary.notification_channels));
   parts.push(formatExportCategory("状态看板", summary.status_board_items, summary.status_board_items_included ?? summary.status_board_items));
   parts.push(formatExportCategory("共享链接", summary.status_board_shares, summary.status_board_shares_included ?? summary.status_board_shares));
+  if (summary.data) parts.push(`执行记录 ${summary.data.records} 条 · 通知记录 ${summary.data.deliveries} 条 · 模块描述 ${summary.data.descriptors} 项`);
   if (summary.admin_key) parts.push("管理员密钥已包含");
   else parts.push("管理员密钥未包含");
   parts.push(summary.encrypted ? "整包已加密" : "配置包未加密");

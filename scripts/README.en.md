@@ -56,7 +56,7 @@ config.example.yaml
 
 Windows produces `.zip` archives and `.exe` files; other targets produce `.tar.gz`. All Go builds use `CGO_ENABLED=0` and `-trimpath`. Official plugins in a complete release share the same signing key.
 
-The root `Makefile` exposes the common flows as `make generate-key`, `make package-plugin`, `make package-plugins`, and `make package-release`.
+The root `Makefile` exposes the common flows as `make generate-key`, `make package-plugin`, `make package-plugins`, and `make package` (or `make package-release`). The Make packaging commands default to amd64 and arm64 for macOS, Linux, and Windows. Override `TARGETS` to select platforms. Direct script calls still default to the current platform.
 
 ## License
 

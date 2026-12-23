@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -30,6 +31,7 @@ import (
 )
 
 type APIServer struct {
+	mutationMu   sync.RWMutex
 	store        store.APIRepository
 	modules      *monitor.Registry
 	notifiers    *notification.Registry
@@ -82,6 +84,24 @@ func (a *APIServer) Router() http.Handler {
 	api.GET("/public/status-board/:token", a.getPublicStatusBoardShare)
 	api.GET("/browser/extension/ws", a.handleBrowserExtension)
 	api.Use(a.requireAuth())
+	api.Use(func(c *gin.Context) {
+		if strings.HasPrefix(c.Request.URL.Path, "/api/v1/system/config/transfer/") {
+			extendTransferDeadline(c)
+		}
+		// Exclude concurrent API writes while a restore replaces business state.
+		if c.Request.Method == http.MethodGet || c.Request.Method == http.MethodHead {
+			c.Next()
+			return
+		}
+		if c.Request.Method == http.MethodPost && c.Request.URL.Path == "/api/v1/system/config/transfer/import" {
+			a.mutationMu.Lock()
+			defer a.mutationMu.Unlock()
+		} else {
+			a.mutationMu.RLock()
+			defer a.mutationMu.RUnlock()
+		}
+		c.Next()
+	})
 	api.POST("/auth/logout", a.authLogout)
 	api.POST("/auth/change-key", a.authChangeKey)
 	api.GET("/auth/session", a.authSession)

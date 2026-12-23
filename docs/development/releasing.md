@@ -41,11 +41,10 @@ make package-plugin \
 ## 完整 Meerkit 发布
 
 ```bash
-make package-release \
+make package \
   VERSION=v0.1.0 \
   SIGN_KEY=./keys/meerkit-official.private.key \
-  KEY_ID=meerkit-official-2026 \
-  TARGETS=linux/amd64,linux/arm64,windows/amd64,darwin/arm64
+  KEY_ID=meerkit-official-2026
 ```
 
 流程会：
@@ -57,7 +56,9 @@ make package-release \
 5. 加入 README、`config.example.yaml` 和根 `LICENSE`。
 6. 生成平台压缩包。
 
-`TARGETS` 默认当前平台。`SIGN_KEY` 与 `KEY_ID` 必须同时出现；同时省略会生成未签名插件。
+`make package`、`make package-release` 和 `make release` 默认构建 macOS（`darwin`）、Linux、Windows 的 `amd64` 和 `arm64` 共六个目标，制品默认放在 `dist/releases`。Windows 输出 `.zip`，其他平台输出 `.tar.gz`。可通过 `TARGETS=linux/amd64,linux/arm64` 指定目标，通过 `RELEASE_OUTPUT` 更改输出目录。`make package-plugins` 和 `make package-plugin` 也默认使用这六个目标，可用同一个 `TARGETS` 参数覆盖。直接调用脚本时默认仍为当前平台。
+
+`SIGN_KEY` 与 `KEY_ID` 必须同时出现；同时省略会生成未签名插件。
 
 ## 官方信任引导
 

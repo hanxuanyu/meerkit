@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/robfig/cron/v3"
@@ -28,13 +29,15 @@ var (
 )
 
 type Runner struct {
-	store     store.RunnerRepository
-	modules   *monitor.Registry
-	notifiers *notification.Registry
-	board     *statusboard.Service
-	locksMu   sync.Mutex
-	locks     map[string]*sync.Mutex
-	logger    *slog.Logger
+	store       store.RunnerRepository
+	modules     *monitor.Registry
+	notifiers   *notification.Registry
+	board       *statusboard.Service
+	locksMu     sync.Mutex
+	locks       map[string]*sync.Mutex
+	logger      *slog.Logger
+	maintenance sync.RWMutex
+	paused      atomic.Bool
 }
 
 func NewRunner(store store.RunnerRepository, modules *monitor.Registry, notifiers *notification.Registry, logger *slog.Logger, boards ...*statusboard.Service) *Runner {
@@ -57,6 +60,13 @@ func (r *Runner) lockFor(id string) *sync.Mutex {
 }
 
 func (r *Runner) Run(ctx context.Context, id string) (core.MonitorRecord, error) {
+	if r.paused.Load() || !r.maintenance.TryRLock() {
+		return core.MonitorRecord{}, ErrMonitorRunning
+	}
+	defer r.maintenance.RUnlock()
+	if r.paused.Load() {
+		return core.MonitorRecord{}, ErrMonitorRunning
+	}
 	lock := r.lockFor(id)
 	lock.Lock()
 	defer lock.Unlock()
@@ -64,6 +74,13 @@ func (r *Runner) Run(ctx context.Context, id string) (core.MonitorRecord, error)
 }
 
 func (r *Runner) TryRun(ctx context.Context, id string) (core.MonitorRecord, error) {
+	if r.paused.Load() || !r.maintenance.TryRLock() {
+		return core.MonitorRecord{}, ErrMonitorRunning
+	}
+	defer r.maintenance.RUnlock()
+	if r.paused.Load() {
+		return core.MonitorRecord{}, ErrMonitorRunning
+	}
 	lock := r.lockFor(id)
 	if !lock.TryLock() {
 		return core.MonitorRecord{}, ErrMonitorRunning

@@ -30,7 +30,7 @@ for target in $targets; do
   if [ "$goos" = "windows" ]; then
     (cd "$stage" && zip -qr "$output/meerkit-$version-$goos-$goarch.zip" "$(basename "$release_dir")")
   else
-    tar -C "$stage" -czf "$output/meerkit-$version-$goos-$goarch.tar.gz" "$(basename "$release_dir")"
+    COPYFILE_DISABLE=1 tar -C "$stage" -czf "$output/meerkit-$version-$goos-$goarch.tar.gz" "$(basename "$release_dir")"
   fi
   rm -rf "$stage"
   IFS=','

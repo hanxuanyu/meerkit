@@ -56,7 +56,7 @@ config.example.yaml
 
 Windows 输出 `.zip` 和 `.exe`；其他平台输出 `.tar.gz`。所有 Go 构建使用 `CGO_ENABLED=0` 与 `-trimpath`。完整包中的官方插件共享同一签名密钥。
 
-常用流程也可通过根 `Makefile` 调用：`make generate-key`、`make package-plugin`、`make package-plugins` 和 `make package-release`。
+常用流程也可通过根 `Makefile` 调用：`make generate-key`、`make package-plugin`、`make package-plugins` 和 `make package`（或 `make package-release`）。Make 打包命令默认覆盖 macOS、Linux、Windows 的 amd64 和 arm64，可通过 `TARGETS` 覆盖；直接调用脚本仍默认当前平台。
 
 ## 许可证
 
