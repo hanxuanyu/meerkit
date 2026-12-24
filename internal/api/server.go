@@ -202,6 +202,9 @@ func (a *APIServer) Router() http.Handler {
 	api.DELETE("/status-board/items/:id", a.deleteStatusBoardItem)
 	api.GET("/status-board/ws", a.handleStatusBoardStream)
 
+	// Public documentation uses its own static subtree, outside the API auth group.
+	router.Any("/docs", func(c *gin.Context) { serveDocumentation(c.Writer, c.Request) })
+	router.Any("/docs/*path", func(c *gin.Context) { serveDocumentation(c.Writer, c.Request) })
 	router.NoRoute(func(c *gin.Context) {
 		if strings.HasPrefix(c.Request.URL.Path, "/api/") {
 			writeError(c.Writer, http.StatusNotFound, "not_found", "API route not found")

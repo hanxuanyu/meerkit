@@ -4,16 +4,17 @@
 
 ## 启动与构建
 
-推荐使用 `make dev`，它会等待后端 `/readyz` 就绪后再启动 Vite。该命令以及 `make dev-backend`、`make dev-frontend` 会清空开发进程的常见代理环境变量，并设置 `NO_PROXY=*`，就绪探测还会显式绕过代理。设置同样作用于 Air 重启的后端、插件子进程及开发命令的构建依赖，因此这些进程的外部 HTTP 请求也会尝试直连。`GOPROXY` 保持不变。浏览器自身代理与代理工具的 TUN、透明代理规则需要在对应工具中设置本地地址直连。
+推荐使用 `make dev`，它会同时管理 Go 后端、Vite 前端与 VitePress 文档服务，等待后端和文档服务就绪后再开放前端入口。该命令以及 `make dev-backend`、`make dev-frontend`、`make docs-dev` 会清空开发进程的常见代理环境变量，并设置 `NO_PROXY=*`，就绪探测还会显式绕过代理。设置同样作用于 Air 重启的后端、插件子进程及开发命令的构建依赖，因此这些进程的外部 HTTP 请求也会尝试直连。`GOPROXY` 保持不变。浏览器自身代理与代理工具的 TUN、透明代理规则需要在对应工具中设置本地地址直连。
 
 单独使用 npm 时会沿用当前终端环境。
 
 ```bash
 npm --prefix web ci
+npm --prefix docs ci
 npm --prefix web run dev
 ```
 
-Vite 固定在 `5173`，监听本机所有地址，因此 `http://localhost:5173` 和 `http://127.0.0.1:5173` 都可访问；它会把 `/api`、`/healthz` 和 WebSocket 代理到 `127.0.0.1:8080`。另一个终端运行：
+Vite 固定在 `5173`，监听本机所有地址，因此 `http://localhost:5173` 和 `http://127.0.0.1:5173` 都可访问；它会把 `/docs`、`/api`、`/healthz` 和 WebSocket 代理到 `127.0.0.1:8080`。另一个终端运行：
 
 ```bash
 go run . serve
@@ -25,12 +26,27 @@ go run . serve
 npm --prefix web run build
 ```
 
-输出为 `web/dist`。修改前端后，直接 `go run .` 不会自动重建已存在的 `web/dist`；嵌入式界面测试前应重新执行构建。
+构建会先输出管理界面到 `web/dist`，再以 `/docs/` 为 base 构建 VitePress 到 `web/dist/docs`。Go 会把这两个站点一起嵌入二进制。文档公开访问，清晰 URL 的页面可直接刷新。单独执行 `make docs-build` 仍构建根路径的独立文档站点，输出到 `docs/.vitepress/dist`。
+
+修改前端后，直接 `go run .` 不会自动重建已存在的 `web/dist`；嵌入式界面测试前应重新执行构建。
+
+## 文档实时预览
+
+`make dev` 默认让 VitePress 监听 `5174`，管理界面仍监听 `5173`。从应用或登录页打开 `/docs/` 时，前端将文档 HTTP 请求和热更新 WebSocket 代理到 VitePress。修改 Markdown、导航或主题后可实时查看变化，无需重新打包或重启 Go 服务。
+
+- 统一入口为 `http://127.0.0.1:5173/docs/`。
+- 文档服务也可直接访问 `http://127.0.0.1:5174/docs/`。
+- `make docs-dev` 可以单独启动文档服务。用 `DOCS_PORT=5175` 更改端口，`make dev` 会同步更新代理目标。
+- 文档服务端口被占用时启动失败，避免自动换端口导致代理错误。
+- 仅运行 `make dev-frontend` 时，`/docs/` 默认使用后端内嵌文档。也可通过 `MEERKIT_DOCS_DEV_URL` 指定已启动的文档服务。
+
+`make dev` 统一管理三个进程，任一进程退出时会结束本次开发会话。生产构建保持文档内嵌，不需要启动 VitePress。
 
 ## 页面结构
 
 | 路由 | 页面 |
 | --- | --- |
+| `/docs/` | 无需登录的使用文档 |
 | `/` | 总览 |
 | `/monitors` | 监控列表 |
 | `/monitors/:id/records/:record?` | 监控记录与深链接 |
@@ -42,7 +58,7 @@ npm --prefix web run build
 | `/logs` | 系统与插件日志 |
 | `/settings` | 启动与运行时配置、管理员密钥 |
 
-后端对非 `/api/` 路径回退到嵌入式 `index.html`，因此刷新深链接仍能加载 SPA。
+后端对管理界面深链接回退到嵌入式 `index.html`。`/docs/` 使用独立静态目录，找不到的文档或资源返回 404，不会进入管理界面。
 
 ## 页签保活
 

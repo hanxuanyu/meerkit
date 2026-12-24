@@ -33,7 +33,7 @@ make dev
 
 开发模式下，Vite 负责前端热更新，Air 会在 Go 源码变化后自动重新编译并重启后端。
 
-`make dev`、`make dev-backend` 和 `make dev-frontend` 会为开发进程清空常见 HTTP、HTTPS、ALL_PROXY 与 npm 代理环境变量，并设置 `NO_PROXY=*`。后端就绪探测也显式绕过代理。系统代理配置保持不变，`make deps` 不受影响。代理工具的 TUN 或透明代理模式仍需在工具中设置本地地址直连。
+`make dev`、`make dev-backend`、`make dev-frontend` 和 `make docs-dev` 会为开发进程清空常见 HTTP、HTTPS、ALL_PROXY 与 npm 代理环境变量，并设置 `NO_PROXY=*`。后端就绪探测也显式绕过代理。系统代理配置保持不变，`make deps` 不受影响。代理工具的 TUN 或透明代理模式仍需在工具中设置本地地址直连。
 
 也可以只运行嵌入式生产界面：
 
@@ -65,8 +65,8 @@ Meerkit 的打包器只构建仓库内的 Go 插件。第三方语言维护者�
 
 | 命令 | 用途 |
 | --- | --- |
-| `make dev` | 同时启动 Go 后端和 Vite 前端 |
-| `make frontend-build` | 构建嵌入宿主的管理界面 |
+| `make dev` | 同时启动 Go 后端、Vite 前端和实时文档服务 |
+| `make frontend-build` | 构建嵌入宿主的管理界面和公开文档 |
 | `make docs-dev` | 启动 VitePress 文档站点 |
 | `make docs-build` | 构建静态文档站点 |
 | `go test ./...` | 运行根 Go 模块测试 |
@@ -99,3 +99,7 @@ web/              React/Vite 管理界面
 ## 开源协议
 
 Meerkit 的代码与项目文档以 [Apache License 2.0](LICENSE) 开源。第三方依赖和第三方插件仍适用各自的许可证。
+
+应用和登录页右上角可打开随二进制发布的使用文档，也可直接访问 `/docs/`，无需登录。
+
+`make dev` 同时启动文档开发服务，默认端口为 `5174`。从 `http://127.0.0.1:5173/docs/` 查看文档，Markdown 修改支持实时更新。可用 `DOCS_PORT` 调整文档端口，或通过 `make docs-dev` 单独启动。

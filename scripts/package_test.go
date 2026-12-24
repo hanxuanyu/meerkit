@@ -40,7 +40,7 @@ func TestPackageStableArchives(t *testing.T) {
 	for _, name := range []string{"README.md", "README.en.md", "LICENSE", "config.example.yaml"} {
 		write(name, "fixture\n", 0644)
 	}
-	write("bin/npm", "#!/bin/sh\nexit 0\n", 0755)
+	write("bin/npm", "#!/bin/sh\nmkdir -p web/dist/docs\nprintf 'public documentation' > web/dist/docs/index.html\n", 0755)
 	write("bin/git", `#!/bin/sh
 case "$1" in
   describe) cat fixture-version ;;
@@ -50,6 +50,7 @@ esac
 `, 0755)
 	write("bin/go", `#!/bin/sh
 set -eu
+test -f web/dist/docs/index.html || exit 98
 args="$*"
 while [ "$#" -gt 0 ]; do
   if [ "$1" = "-o" ]; then

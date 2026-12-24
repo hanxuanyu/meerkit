@@ -8,7 +8,7 @@ import (
 	"meerkit/internal/command"
 )
 
-//go:embed web/dist/*
+//go:embed all:web/dist
 var embeddedFrontend embed.FS
 var version = "dev"
 

@@ -19,9 +19,13 @@ SIGN_KEY ?= $(MEERKIT_PLUGIN_SIGN_KEY)
 KEY_ID ?= $(MEERKIT_PLUGIN_KEY_ID)
 VERSION ?= $(MEERKIT_VERSION)
 BACKEND_ARGS ?=
+DOCS_PORT ?= 5174
+DOCS_ARGS ?= --base /docs/
 FRONTEND_ARGS ?=
 DEV_BACKEND_READY_URL ?= http://127.0.0.1:8080/readyz
 DEV_BACKEND_WAIT_SECONDS ?= 60
+DEV_DOCS_WAIT_SECONDS ?= 60
+DEV_DOCS_READY_URL ?= http://127.0.0.1:$(DOCS_PORT)/docs/
 
 .PHONY: help deps dev dev-backend dev-frontend dev-tools frontend-build prepare-frontend-assets \
 	docs-dev docs-build docs-preview \
@@ -32,11 +36,11 @@ help:
 		'Meerkit development and release commands:' \
 		'' \
 		'  make deps               Install frontend and Go dependencies' \
-		'  make dev                Start the backend, then the Vite frontend' \
+		'  make dev                Start the backend, frontend, and live documentation' \
 		'  make dev-backend        Start only the Go backend' \
 		'  make dev-tools          Install the pinned backend hot-reload tool' \
 		'  make dev-frontend       Start only the Vite frontend' \
-		'  make frontend-build     Build frontend production assets' \
+		'  make frontend-build     Build the UI and embedded public documentation' \
 		'  make docs-dev           Start the VitePress documentation site' \
 		'  make docs-build         Build the documentation site' \
 		'  make docs-preview       Preview the built documentation site' \
@@ -55,6 +59,7 @@ help:
 		'  VERSION=v0.1.0  KEY_PREFIX=keys/meerkit-official' \
 		'  BACKEND_ARGS="--config config.yaml"  FRONTEND_ARGS="--host 0.0.0.0"' \
 		'  DEV_BACKEND_READY_URL=http://127.0.0.1:8080/readyz  DEV_BACKEND_WAIT_SECONDS=60' \
+		'  DOCS_PORT=5174  DOCS_ARGS="--base /docs/"  DEV_DOCS_WAIT_SECONDS=60' \
 		'  AIR_VERSION=v1.67.4  AIR_BIN=/path/to/air'
 
 deps: dev-tools
@@ -70,35 +75,38 @@ dev-tools:
 	fi
 
 prepare-frontend-assets:
-	@if [ ! -f "$(WEB_DIR)/dist/index.html" ]; then \
-		echo "Frontend assets are missing; building them for the Go embed..."; \
+	@if [ ! -f "$(WEB_DIR)/dist/index.html" ] || [ ! -f "$(WEB_DIR)/dist/docs/index.html" ]; then \
+		echo "UI or documentation assets are missing; building them for the Go embed..."; \
 		$(NPM) --prefix "$(WEB_DIR)" run build; \
 	fi
 
 # Keep development processes and their prerequisites independent of shell proxies.
 # Target-specific exports also reach the recursive make calls and Air restarts.
-dev dev-backend dev-frontend: export HTTP_PROXY :=
-dev dev-backend dev-frontend: export HTTPS_PROXY :=
-dev dev-backend dev-frontend: export ALL_PROXY :=
-dev dev-backend dev-frontend: export http_proxy :=
-dev dev-backend dev-frontend: export https_proxy :=
-dev dev-backend dev-frontend: export all_proxy :=
-dev dev-backend dev-frontend: export NO_PROXY := *
-dev dev-backend dev-frontend: export no_proxy := *
-dev dev-backend dev-frontend: export npm_config_proxy :=
-dev dev-backend dev-frontend: export npm_config_https_proxy :=
-dev dev-backend dev-frontend: export NODE_USE_ENV_PROXY := 0
+dev dev-backend dev-frontend docs-dev: export HTTP_PROXY :=
+dev dev-backend dev-frontend docs-dev: export HTTPS_PROXY :=
+dev dev-backend dev-frontend docs-dev: export ALL_PROXY :=
+dev dev-backend dev-frontend docs-dev: export http_proxy :=
+dev dev-backend dev-frontend docs-dev: export https_proxy :=
+dev dev-backend dev-frontend docs-dev: export all_proxy :=
+dev dev-backend dev-frontend docs-dev: export NO_PROXY := *
+dev dev-backend dev-frontend docs-dev: export no_proxy := *
+dev dev-backend dev-frontend docs-dev: export npm_config_proxy :=
+dev dev-backend dev-frontend docs-dev: export npm_config_https_proxy :=
+dev dev-backend dev-frontend docs-dev: export NODE_USE_ENV_PROXY := 0
+
+dev: export MEERKIT_DOCS_DEV_URL = http://127.0.0.1:$(DOCS_PORT)
 
 dev: prepare-frontend-assets
 	@set -eu; \
 	backend_pid=''; \
 	frontend_pid=''; \
+	docs_pid=''; \
 	cleanup() { \
 		trap - EXIT HUP INT TERM; \
-		for pid in "$$backend_pid" "$$frontend_pid"; do \
+		for pid in "$$backend_pid" "$$frontend_pid" "$$docs_pid"; do \
 			[ -z "$$pid" ] || kill "$$pid" 2>/dev/null || true; \
 		done; \
-		for pid in "$$backend_pid" "$$frontend_pid"; do \
+		for pid in "$$backend_pid" "$$frontend_pid" "$$docs_pid"; do \
 			[ -z "$$pid" ] || wait "$$pid" 2>/dev/null || true; \
 		done; \
 	}; \
@@ -126,14 +134,31 @@ dev: prepare-frontend-assets
 		sleep 1; \
 		elapsed=$$((elapsed + 1)); \
 	done; \
-	echo 'Backend is ready; starting Vite frontend...'; \
+	echo 'Backend is ready; starting live documentation...'; \
+	$(MAKE) --no-print-directory docs-dev & docs_pid=$$!; \
+	elapsed=0; \
+	until $(CURL) --noproxy '*' --fail --silent --max-time 1 "$(DEV_DOCS_READY_URL)" >/dev/null 2>&1; do \
+		if ! kill -0 "$$docs_pid" 2>/dev/null || ! kill -0 "$$backend_pid" 2>/dev/null; then \
+			echo 'A development service exited before documentation became ready.' >&2; \
+			exit 1; \
+		fi; \
+		if [ "$$elapsed" -ge "$(DEV_DOCS_WAIT_SECONDS)" ]; then \
+			echo "Documentation did not become ready within $(DEV_DOCS_WAIT_SECONDS) seconds." >&2; \
+			exit 1; \
+		fi; \
+		sleep 1; \
+		elapsed=$$((elapsed + 1)); \
+	done; \
+	echo 'Documentation is ready; starting Vite frontend with live /docs/ proxy...'; \
 	$(MAKE) --no-print-directory dev-frontend & frontend_pid=$$!; \
-	while kill -0 "$$backend_pid" 2>/dev/null && kill -0 "$$frontend_pid" 2>/dev/null; do \
+	while kill -0 "$$backend_pid" 2>/dev/null && kill -0 "$$frontend_pid" 2>/dev/null && kill -0 "$$docs_pid" 2>/dev/null; do \
 		sleep 1; \
 	done; \
 	status=0; \
 	if ! kill -0 "$$backend_pid" 2>/dev/null; then \
 		wait "$$backend_pid" || status=$$?; \
+	elif ! kill -0 "$$docs_pid" 2>/dev/null; then \
+		wait "$$docs_pid" || status=$$?; \
 	else \
 		wait "$$frontend_pid" || status=$$?; \
 	fi; \
@@ -149,7 +174,7 @@ frontend-build:
 	$(NPM) --prefix $(WEB_DIR) run build
 
 docs-dev:
-	$(NPM) --prefix $(DOCS_DIR) run dev
+	$(NPM) --prefix $(DOCS_DIR) run dev -- --port $(DOCS_PORT) --strictPort $(DOCS_ARGS)
 
 docs-build:
 	$(NPM) --prefix $(DOCS_DIR) run build

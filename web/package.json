@@ -5,8 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "test": "node --test devProxy.test.js src/features/statusboard/*.test.js",
-    "build": "vite build",
+    "test": "node --test devProxy.test.js docsProxy.test.js src/components/help/*.test.js src/features/statusboard/*.test.js",
+    "build": "vite build && node ../scripts/build-docs.mjs",
     "preview": "vite preview"
   },
   "allowScripts": {

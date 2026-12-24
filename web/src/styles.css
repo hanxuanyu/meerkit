@@ -1520,6 +1520,10 @@ button.collapsible-text-heading:focus-visible { outline: 0; box-shadow: 0 0 0 3p
 }
 
 .auth-loading, .auth-screen { display: grid; min-height: 100dvh; place-items: center; padding: 20px; background: var(--background); }
+.documentation-link { min-width: 32px; min-height: 32px; padding: 6px; text-decoration: none; font-size: 12px; }
+.auth-actions { position: absolute; top: max(16px, env(safe-area-inset-top)); right: max(20px, env(safe-area-inset-right)); }
+.auth-actions .documentation-link { padding: 8px 10px; }
+.auth-screen, .auth-loading { position: relative; padding-top: 72px; padding-bottom: 72px; }
 .auth-loading { color: var(--muted); }
 .auth-panel { display: grid; width: min(390px, 100%); gap: 28px; padding: 28px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel); box-shadow: 0 16px 44px color-mix(in srgb, #000 10%, transparent); }
 .auth-brand { display: flex; align-items: center; gap: 11px; }

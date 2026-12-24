@@ -6,7 +6,7 @@
 
 | 命令 | 输出 | 内容 |
 | --- | --- | --- |
-| `make package VERSION=v0.1.0 TARGETS=linux/amd64` | `dist/releases/meerkit-linux-amd64.tar.gz` | 内嵌前端的宿主、文档、示例配置和许可证 |
+| `make package VERSION=v0.1.0 TARGETS=linux/amd64` | `dist/releases/meerkit-linux-amd64.tar.gz` | 内嵌管理界面与公开文档站点的宿主、示例配置和许可证 |
 | `make package-plugins TARGETS=linux/amd64` | `dist/plugins` | 每个监控插件的独立平台包，跳过 template |
 | `make package-plugin PLUGIN=plugins/network TARGETS=linux/amd64` | `dist/plugins` | 指定监控插件包 |
 | `make package-browser` | `dist/browser-extension/meerkit-browser-agent-<版本>.zip` | 浏览器扩展运行资源和许可证 |
@@ -55,3 +55,5 @@ go build -o meerkit-plugincheck ./cmd/plugincheck
 ```
 
 第三方语言插件自行构建制品，遵循插件包格式与协议。兼容边界和升级说明见[发布文档](../docs/development/releasing.md)与[部署文档](../docs/operations/deployment.md)。
+
+应用构建会同时构建 `web` 与 `docs`，需先执行 `make deps` 安装依赖。文档内嵌在二进制中，通过 `/docs/` 公开访问，登录页与应用右上角均有入口，无需独立部署文档目录。

@@ -33,7 +33,7 @@ Open `http://127.0.0.1:5173`. The frontend development server proxies API and We
 
 In development, Vite handles frontend hot updates while Air rebuilds and restarts the backend after Go source changes.
 
-`make dev`, `make dev-backend`, and `make dev-frontend` clear common HTTP, HTTPS, ALL_PROXY, and npm proxy environment variables for development processes and set `NO_PROXY=*`. The backend readiness probe also explicitly bypasses proxies. System proxy settings remain unchanged, and `make deps` is unaffected. TUN or transparent proxy tools may still require a direct-routing rule for local addresses.
+`make dev`, `make dev-backend`, `make dev-frontend`, and `make docs-dev` clear common HTTP, HTTPS, ALL_PROXY, and npm proxy environment variables for development processes and set `NO_PROXY=*`. The backend readiness probe also explicitly bypasses proxies. System proxy settings remain unchanged, and `make deps` is unaffected. TUN or transparent proxy tools may still require a direct-routing rule for local addresses.
 
 To run only the host with its embedded production UI:
 
@@ -65,8 +65,8 @@ Meerkit's packager builds only the Go plugins in this repository. Third-party ma
 
 | Command | Purpose |
 | --- | --- |
-| `make dev` | Start the Go backend and Vite frontend |
-| `make frontend-build` | Build the UI embedded by the host |
+| `make dev` | Start the Go backend, Vite frontend, and live documentation |
+| `make frontend-build` | Build the UI and public documentation embedded by the host |
 | `make docs-dev` | Start the VitePress documentation site |
 | `make docs-build` | Build the static documentation site |
 | `go test ./...` | Test the root Go module |
@@ -92,3 +92,7 @@ web/              React/Vite management UI
 ## License
 
 Meerkit source code and project documentation are licensed under the [Apache License 2.0](LICENSE). Third-party dependencies and plugins remain subject to their own licenses.
+
+The application topbar and login page link to the documentation shipped inside the binary. Visit `/docs/` directly without logging in.
+
+`make dev` also starts live documentation on port `5174`. Open `http://127.0.0.1:5173/docs/` to see Markdown changes through hot updates. Override `DOCS_PORT` or run `make docs-dev` separately as needed.

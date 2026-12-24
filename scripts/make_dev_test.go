@@ -21,9 +21,10 @@ func TestMakeDevelopmentBypassesProxies(t *testing.T) {
 		direct bool
 		tools  []string
 	}{
-		{"dev", true, []string{"npm-build", "air", "curl", "npm-dev"}},
+		{"dev", true, []string{"npm-build", "air", "curl", "npm-docs", "npm-dev"}},
 		{"dev-backend", true, []string{"npm-build", "air"}},
 		{"dev-frontend", true, []string{"npm-dev"}},
+		{"docs-dev", true, []string{"npm-docs"}},
 		{"frontend-build", false, []string{"npm-build"}},
 		{"deps", false, []string{"go", "npm-ci"}},
 	} {
@@ -43,12 +44,21 @@ case "$tool" in
   npm)
     case "$*" in
       *"run build"*) tool=npm-build ;;
+      *"docs run dev"*) tool=npm-docs ;;
       *"run dev"*) tool=npm-dev ;;
       *" ci") tool=npm-ci ;;
       *) exit 2 ;;
     esac
     ;;
-  curl) printf '%s\n' "$@" > curl-args ;;
+  curl)
+    printf '%s\n' "$@" >> curl-args
+    if [ "$TEST_DEV_TARGET" = dev ]; then
+      case "$*" in
+        *5174/docs/*) test -f npm-docs-env || exit 1 ;;
+        *) test -f air-env || exit 1 ;;
+      esac
+    fi
+    ;;
 esac
 env > "$tool-env"
 case "$tool" in
@@ -63,9 +73,22 @@ case "$tool" in
       test -f npm-dev-env
     fi
     ;;
+  npm-docs)
+    printf '%s\n' "$@" > docs-args
+    if [ "$TEST_DEV_TARGET" = dev ]; then
+      attempt=0
+      while [ ! -f npm-dev-env ] && [ "$attempt" -lt 100 ]; do
+        sleep 0.05
+        attempt=$((attempt + 1))
+      done
+    fi
+    ;;
   npm-dev)
     if [ "$TEST_DEV_TARGET" = dev ]; then
       test -f curl-args
+      test -f npm-docs-env
+      test "$MEERKIT_DOCS_DEV_URL" = http://127.0.0.1:5174
+      grep -q http://127.0.0.1:5174/docs/ curl-args
     fi
     ;;
 esac
@@ -126,13 +149,23 @@ esac
 					}
 				}
 			}
+
+			if tc.target == "dev" || tc.target == "docs-dev" {
+				data, err := os.ReadFile(filepath.Join(dir, "docs-args"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !strings.Contains(string(data), "--port\n5174\n--strictPort\n--base\n/docs/\n") {
+					t.Fatalf("unexpected documentation arguments: %s", data)
+				}
+			}
 			if tc.target == "dev" {
 				data, err := os.ReadFile(filepath.Join(dir, "curl-args"))
 				if err != nil {
 					t.Fatal(err)
 				}
 				args := string(data)
-				if !strings.HasPrefix(args, "--noproxy\n*\n") || !strings.Contains(args, "http://127.0.0.1:8080/readyz\n") {
+				if !strings.HasPrefix(args, "--noproxy\n*\n") || !strings.Contains(args, "http://127.0.0.1:8080/readyz\n") || !strings.Contains(args, "http://127.0.0.1:5174/docs/\n") {
 					t.Errorf("unexpected readiness probe arguments: %q", args)
 				}
 			}

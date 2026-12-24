@@ -44,7 +44,7 @@ make package-plugin \
 make package VERSION=v0.1.0 TARGETS=linux/amd64
 ```
 
-流程构建前端并嵌入宿主，再加入 README、示例配置、许可证和 `BUILD_INFO.txt`。宿主包不包含监控插件、浏览器扩展、运行数据或 `meerkit-plugincheck`。检查工具可单独构建。
+流程构建管理界面和 VitePress 文档，并将二者一起嵌入宿主，再加入 README、示例配置、许可证和 `BUILD_INFO.txt`。宿主包不包含监控插件、浏览器扩展、运行数据或 `meerkit-plugincheck`。检查工具可单独构建。
 
 ```bash
 go build -o meerkit-plugincheck ./cmd/plugincheck
@@ -53,6 +53,8 @@ go build -o meerkit-plugincheck ./cmd/plugincheck
 `make package`、`make package-release` 和 `make release` 默认构建 macOS、Linux、Windows 的 amd64 和 arm64 共六个目标，输出到 `dist/releases`。使用 `TARGETS` 和 `RELEASE_OUTPUT` 覆盖目标及目录。Shell 脚本为 Windows 输出 ZIP，其他系统输出 tar.gz。PowerShell 脚本沿用所有目标输出 ZIP 的行为。直接调用脚本默认使用当前平台。
 
 宿主压缩包及包内目录固定命名为 `meerkit-<系统>-<架构>`，例如 `meerkit-linux-amd64.tar.gz`。重复构建会覆盖同名压缩包。版本、完整 Git commit 和平台写入 `BUILD_INFO.txt`，无法取得 commit 时使用 `unknown`。
+
+文档位于公开路径 `/docs/`，管理界面右上角和登录页右上角均提供入口。文档 HTML、搜索索引、图片及脚本都包含在二进制中，部署时无需保留源码文档目录。构建环境须安装 `web` 和 `docs` 的 npm 依赖，`make deps` 会同时安装。
 
 应用升级只需停机后替换其中的 `meerkit` 或 `meerkit.exe`，保留原工作目录、配置和数据。升级前仍须备份数据库及数据目录，数据库自动迁移可能影响降级。
 

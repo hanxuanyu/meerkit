@@ -9,11 +9,12 @@ export default defineConfig({
   vite: {
     server: {
       host: "0.0.0.0",
-      port: 5173,
+      port: 5174,
     },
   },
-  head: [
-    ["link", { rel: "icon", type: "image/png", href: "/favicon.png" }],
+  // The base is /docs/ for embedded builds and / for the standalone site.
+  transformHead: ({ siteData }) => [
+    ["link", { rel: "icon", type: "image/png", href: `${siteData.base}favicon.png` }],
     ["meta", { name: "theme-color", content: "#16856f" }],
   ],
   themeConfig: {

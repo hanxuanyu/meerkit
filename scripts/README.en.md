@@ -6,7 +6,7 @@ The host, monitor plugins, and browser extension are published separately. Run c
 
 | Command | Output | Contents |
 | --- | --- | --- |
-| `make package VERSION=v0.1.0 TARGETS=linux/amd64` | `dist/releases/meerkit-linux-amd64.tar.gz` | Host with embedded frontend, documentation, example configuration, and license |
+| `make package VERSION=v0.1.0 TARGETS=linux/amd64` | `dist/releases/meerkit-linux-amd64.tar.gz` | Host with embedded UI and public documentation site, example configuration, and license |
 | `make package-plugins TARGETS=linux/amd64` | `dist/plugins` | Separate monitor plugin archives, skipping template |
 | `make package-plugin PLUGIN=plugins/network TARGETS=linux/amd64` | `dist/plugins` | One monitor plugin |
 | `make package-browser` | `dist/browser-extension/meerkit-browser-agent-<version>.zip` | Browser extension runtime assets and license |
@@ -54,3 +54,5 @@ go build -o meerkit-plugincheck ./cmd/plugincheck
 ```
 
 Third-party language plugins build their own artifacts against the documented package and protocol contracts. See the [release documentation](../docs/development/releasing.md) for compatibility requirements.
+
+Host builds compile both `web` and `docs`. Run `make deps` first to install their dependencies. The documentation is embedded in the binary and publicly available at `/docs/`, with links on the login page and application topbar. Deployment requires no separate documentation directory.
