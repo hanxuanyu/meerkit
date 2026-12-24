@@ -35,6 +35,8 @@ func TestMakePackageTargets(t *testing.T) {
 		{"package defaults", []string{"package"}, "dist/releases\n" + all},
 		{"package release defaults", []string{"package-release"}, "dist/releases\n" + all},
 		{"release override", []string{"release", "TARGETS=linux/arm64", "RELEASE_OUTPUT=out"}, "out\nlinux/arm64"},
+		{"browser defaults", []string{"package-browser", "GO=echo"}, "run ./cmd/browserpack --output dist/browser-extension"},
+		{"browser override", []string{"package-browser", "GO=echo", "BROWSER_OUTPUT=out"}, "run ./cmd/browserpack --output out"},
 		{"plugins defaults", []string{"package-plugins"}, "dist/plugins\n" + all},
 		{"single plugin override", []string{"package-plugin", "PLUGIN=plugins/network", "TARGETS=windows/amd64"}, "--plugin\nplugins/network\n--output\ndist/plugins\n--targets\nwindows/amd64"},
 	} {

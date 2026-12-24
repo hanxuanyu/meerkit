@@ -475,7 +475,17 @@ func (m *Manager) Enable(ctx context.Context, id, version string, allowUnverifie
 		targets[module.Type] = store.MonitorMigrationTarget{ModuleVersion: module.Version, ConfigVersion: module.ConfigVersion}
 	}
 	if err := m.store.MigrateMonitorConfigs(ctx, targets, func(callCtx context.Context, moduleType, fromVersion, toVersion string, config json.RawMessage) (json.RawMessage, error) {
-		return provider.MigrateConfig(callCtx, moduleType, fromVersion, toVersion, config)
+		migrated, err := provider.MigrateConfig(callCtx, moduleType, fromVersion, toVersion, config)
+		if err != nil {
+			return nil, err
+		}
+		if !json.Valid(migrated) {
+			return nil, fmt.Errorf("module %s migration returned invalid JSON", moduleType)
+		}
+		if err := provider.ValidateConfig(callCtx, moduleType, migrated); err != nil {
+			return nil, fmt.Errorf("module %s migrated configuration: %w", moduleType, err)
+		}
+		return migrated, nil
 	}); err != nil {
 		if previous != nil {
 			previous.gate.Start()
@@ -820,40 +830,6 @@ func (m *Manager) activeCount() int {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return len(m.processes)
-}
-
-func (m *Manager) SeedOfficial(ctx context.Context, directory string) error {
-	entries, err := os.ReadDir(directory)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	installed, err := m.store.ListPlugins(ctx)
-	if err != nil {
-		return err
-	}
-	known := make(map[string]struct{}, len(installed))
-	for _, value := range installed {
-		known[value.ID+"@"+value.Version] = struct{}{}
-	}
-	for _, entry := range entries {
-		if entry.IsDir() || !isArchive(entry.Name()) {
-			continue
-		}
-		archivePath := filepath.Join(directory, entry.Name())
-		value, err := m.Import(ctx, archivePath, ImportOptions{Official: true, AllowUnverified: true})
-		if err != nil {
-			return err
-		}
-		if _, exists := known[value.ID+"@"+value.Version]; !exists {
-			if err := m.Enable(ctx, value.ID, value.Version, true); err != nil {
-				return err
-			}
-		}
-	}
-	return nil
 }
 
 // ClearDevelopment removes source-mode records before a packaged host starts.

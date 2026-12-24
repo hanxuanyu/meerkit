@@ -67,6 +67,8 @@ A complete artifact should also pass the root module's `cmd/plugincheck`. It int
 
 The current application protocol version is `1`. Optional JSON fields can be added without changing that version. Removing fields, changing existing semantics, or changing the RPC service or method signatures requires a protocol version increment. A package declares its accepted range through `protocol.min` and `protocol.max`.
 
+Monitor plugin versions are independent of the host version. A protocol 1 monitor plugin may omit the optional BrowserBridge service and still provide ordinary monitoring. Browser features require the corresponding bridge implementation and agent capabilities. Configuration version changes require migrations, and downgrades also require compatible configuration. The host does not generate reverse migrations.
+
 ## License
 
 The SDK is licensed with Meerkit under the [Apache License 2.0](../LICENSE).

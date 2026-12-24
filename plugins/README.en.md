@@ -42,7 +42,7 @@ The manifest Schema is [`manifest.schema.json`](manifest.schema.json). A source 
 
 ## Trust model
 
-- Official plugins bootstrapped from a Meerkit release establish `official` trust.
+- Official monitor plugins are published separately. Import them, verify publisher fingerprints, and enable them manually. Existing `official` trust records remain valid.
 - A signed plugin from an unknown publisher cannot be enabled until the user verifies and confirms its public-key SHA-256 fingerprint.
 - Later packages signed by the same public key are recognized as trusted.
 - An unsigned package requires an explicit risk confirmation before enablement.

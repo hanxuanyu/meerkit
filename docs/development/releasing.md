@@ -38,35 +38,55 @@ make package-plugin \
 
 底层 `cmd/pluginpack` 只执行 `go build`，所以不适合第三方语言。它会保留源码清单的 `runtime` 启动配置，把空 `artifacts` 替换为制品路径、大小和 SHA-256，再选择性生成签名信封。
 
-## 完整 Meerkit 发布
+## 应用本体发布
 
 ```bash
-make package \
-  VERSION=v0.1.0 \
-  SIGN_KEY=./keys/meerkit-official.private.key \
-  KEY_ID=meerkit-official-2026
+make package VERSION=v0.1.0 TARGETS=linux/amd64
 ```
 
-流程会：
+流程构建前端并嵌入宿主，再加入 README、示例配置、许可证和 `BUILD_INFO.txt`。宿主包不包含监控插件、浏览器扩展、运行数据或 `meerkit-plugincheck`。检查工具可单独构建。
 
-1. 构建 `web/dist`。
-2. 为目标平台构建带版本的宿主。
-3. 构建独立 `meerkit-plugincheck`。
-4. 使用相同密钥打包全部官方插件。
-5. 加入 README、`config.example.yaml`、根 `LICENSE` 和记录版本、完整 Git commit、目标平台的 `BUILD_INFO.txt`。
-6. 生成平台压缩包。
+```bash
+go build -o meerkit-plugincheck ./cmd/plugincheck
+```
 
-`make package`、`make package-release` 和 `make release` 默认构建 macOS（`darwin`）、Linux、Windows 的 `amd64` 和 `arm64` 共六个目标，制品默认放在 `dist/releases`。Windows 输出 `.zip`，其他平台输出 `.tar.gz`。可通过 `TARGETS=linux/amd64,linux/arm64` 指定目标，通过 `RELEASE_OUTPUT` 更改输出目录。`make package-plugins` 和 `make package-plugin` 也默认使用这六个目标，可用同一个 `TARGETS` 参数覆盖。直接调用脚本时默认仍为当前平台。
+`make package`、`make package-release` 和 `make release` 默认构建 macOS、Linux、Windows 的 amd64 和 arm64 共六个目标，输出到 `dist/releases`。使用 `TARGETS` 和 `RELEASE_OUTPUT` 覆盖目标及目录。Shell 脚本为 Windows 输出 ZIP，其他系统输出 tar.gz。PowerShell 脚本沿用所有目标输出 ZIP 的行为。直接调用脚本默认使用当前平台。
 
-完整发布包及包内顶层目录固定使用 `meerkit-<系统>-<架构>`，例如 `meerkit-linux-amd64.tar.gz`、`meerkit-windows-arm64.zip`。重复构建同一目标会覆盖原压缩包，版本号与 Git hash 保存在包内 `BUILD_INFO.txt`，宿主仍注入 `VERSION` 指定的版本。无法获取 Git commit 时，`git_commit` 为 `unknown`。
+宿主压缩包及包内目录固定命名为 `meerkit-<系统>-<架构>`，例如 `meerkit-linux-amd64.tar.gz`。重复构建会覆盖同名压缩包。版本、完整 Git commit 和平台写入 `BUILD_INFO.txt`，无法取得 commit 时使用 `unknown`。
 
-`SIGN_KEY` 与 `KEY_ID` 必须同时出现；同时省略会生成未签名插件。
+应用升级只需停机后替换其中的 `meerkit` 或 `meerkit.exe`，保留原工作目录、配置和数据。升级前仍须备份数据库及数据目录，数据库自动迁移可能影响降级。
 
-## 官方信任引导
+## 浏览器扩展发布
 
-正式宿主在启动时扫描可执行文件同级 `plugins/`。空数据目录首次导入随发布包提供的签名插件时，会把其发布者记录为官方并启用。之后相同公钥签名的新包可以自动验证。
+```bash
+make package-browser
+# PowerShell 或其他环境也可直接运行
+go run ./cmd/browserpack --output dist/browser-extension
+```
 
-清单没有 `official: true` 字段。把单独插件包导入另一个尚未建立官方信任的环境时，仍需要像第三方发布者一样确认指纹。
+输出 `meerkit-browser-agent-<扩展版本>.zip`，版本取自 `browser-extension/manifest.json`，与宿主版本独立。ZIP 根目录直接包含 Chrome manifest 和运行资源，并携带许可证，排除测试及开发工具。同版本重新打包会覆盖原 ZIP，发布变更时应提升扩展版本。
+
+浏览器中手动解压、加载或重新加载扩展，宿主升级不会更新扩展。
+
+## 插件发布与信任
+
+监控插件仍通过上面的 `make package-plugins` 或 `make package-plugin` 独立发布到 `dist/plugins`，每个插件、版本及目标各自生成压缩包。`SIGN_KEY` 与 `KEY_ID` 必须同时设置，同时省略会生成未签名插件。应用本体打包无需插件签名参数。
+
+正式宿主不再扫描可执行文件旁的 `plugins/`，也不会自动导入或启用随旧发行包遗留的插件。新环境首次启动没有已安装监控模块，需要手动导入并启用插件。开发版的源码插件构建机制保持不变。
+
+通过插件管理页导入新版本，核对签名公钥指纹并信任发布者，再手动启用该版本。无签名包需要明确确认风险。也可预配置 `plugins.trusted_keys`。已有官方信任记录继续保留，同一公钥签署的新包可被识别为可信，启用操作仍由管理员执行。清单中没有可自行声明官方身份的字段。
+
+`data/plugins/inbox` 仍支持扫描导入，导入本身不会切换正在运行的版本。不要复用同一插件 ID 和版本发布不同内容。
+
+## 旧版本兼容与升级检查
+
+- 监控插件和宿主版本号独立。当前宿主 RPC 协议为 `1`，清单 `protocol.min/max` 必须包含该版本。导入与再次启用时均检查清单兼容性。
+- 较早的协议 1 插件可以缺少可选 BrowserBridge 服务，普通监控功能继续工作。其他桥接错误仍会阻止启用。
+- 平台、运行时、清单 Schema 和模块描述必须符合当前契约。兼容不代表所有历史插件都经过实测。
+- 配置版本变化时由候选插件提供 `MigrateConfig`，迁移输出必须为有效 JSON，并通过其 `ValidateConfig`。迁移和校验失败会回滚该批监控配置事务，并恢复原运行插件的执行。
+- 完整启用流程涉及数据库、模块注册与进程切换，没有跨资源事务。发生后续数据库或磁盘错误时应检查实际状态，必要时从备份恢复。
+- 插件降级需要兼容当前配置和历史结果。没有反向迁移保证，保留旧包不能代替备份。
+- 浏览器扩展当前使用 WebSocket 协议 `1`，服务端按扩展声明的能力选择节点。旧扩展缺少的新能力需要单独升级扩展才能使用。
 
 ## 第三方语言包
 

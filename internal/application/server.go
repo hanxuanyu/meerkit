@@ -7,8 +7,6 @@ import (
 	"errors"
 	"io/fs"
 	"net/http"
-	"os"
-	"path/filepath"
 	"time"
 
 	"meerkit/internal/api"
@@ -113,11 +111,7 @@ func RunServer(ctx context.Context, config app.Config, frontend fs.FS, serverOpt
 		if err := pluginManager.ClearDevelopment(ctx); err != nil {
 			return err
 		}
-		if executable, executableErr := os.Executable(); executableErr == nil {
-			if err := pluginManager.SeedOfficial(ctx, filepath.Join(filepath.Dir(executable), "plugins")); err != nil {
-				return err
-			}
-		}
+		// Release plugins are imported and enabled explicitly, independently of the host.
 	}
 	if err := pluginManager.Start(ctx); err != nil {
 		return err

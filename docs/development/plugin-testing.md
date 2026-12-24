@@ -86,4 +86,4 @@ language unit tests
   -> verify archive hash and signature
 ```
 
-Meerkit 完整发布包已包含对应平台的独立 `meerkit-plugincheck`。第三方仓库可以下载该工具执行测试，无需拉取 Meerkit 源码。
+宿主发布包不再包含 `meerkit-plugincheck`。需要时可从仓库根目录执行 `go build -o meerkit-plugincheck ./cmd/plugincheck` 单独构建，或使用维护者另行提供的检查工具制品。

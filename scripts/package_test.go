@@ -60,13 +60,7 @@ while [ "$#" -gt 0 ]; do
 done
 exit 1
 `, 0755)
-	write("scripts/package-plugins.sh", `#!/bin/sh
-set -eu
-printf 'current plugin\n' > "$1/current.txt"
-if [ "$(cat fixture-version)" = "abc1234-dirty" ]; then
-  printf 'obsolete plugin\n' > "$1/obsolete.txt"
-fi
-`, 0755)
+	write("scripts/package-plugins.sh", "#!/bin/sh\nexit 99\n", 0755)
 
 	targets := []string{"darwin/amd64", "darwin/arm64", "linux/amd64", "linux/arm64", "windows/amd64", "windows/arm64"}
 	for _, build := range []struct {
@@ -129,7 +123,7 @@ fi
 				if !strings.Contains(files[name+"/"+binary], "-X main.version="+version) {
 					t.Errorf("%s host build did not receive version %q", target, version)
 				}
-				for _, file := range []string{"README.md", "README.en.md", "LICENSE", "config.example.yaml", "plugins/current.txt"} {
+				for _, file := range []string{"README.md", "README.en.md", "LICENSE", "config.example.yaml"} {
 					if _, ok := files[name+"/"+file]; !ok {
 						t.Errorf("%s missing %s", target, file)
 					}
@@ -139,8 +133,10 @@ fi
 						t.Errorf("unexpected archive path %q", path)
 					}
 				}
-				if _, ok := files[name+"/plugins/obsolete.txt"]; ok && build.name != "initial" {
-					t.Errorf("%s retained an obsolete file after rebuilding", target)
+				for path := range files {
+					if strings.HasPrefix(path, name+"/plugins/") || strings.Contains(path, "plugincheck") {
+						t.Errorf("%s host archive contains plugin content %s", target, path)
+					}
 				}
 			}
 		})

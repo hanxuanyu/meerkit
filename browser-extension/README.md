@@ -67,3 +67,9 @@ Cookie、页面存储和页面主世界 JavaScript 属于敏感能力，只作�
 完整页面截图等超过 512 KiB 的结果会自动拆成有界 `response_chunk`，并根据 WebSocket 发送缓冲区施加背压。结果超过 60 MiB 时只会终止当前请求，不会主动断开 Agent；超长页面应优先使用 WebP 或 JPEG 并降低图片质量。
 
 扩展直接使用主应用的 2048×2048 品牌原图，不再生成缩放图或叠加角标。修改 `web/MeerKit.png` 后，可在项目根目录执行 `go run ./browser-extension/tools/generate_icons.go`，将原图原样同步到 `browser-extension/icons/meerkit.png`。
+
+## 独立发布与升级
+
+在仓库根目录执行 `make package-browser`，或执行 `go run ./cmd/browserpack --output dist/browser-extension`。输出 `meerkit-browser-agent-<版本>.zip`，版本来自本目录的 `manifest.json`。ZIP 只包含运行资源及许可证，解压后可直接加载。
+
+扩展与宿主、监控插件分别发布。升级扩展时把新资源更新到原加载目录，在 Chrome 扩展管理页重新加载原扩展并检查连接。保留原扩展身份与本地设置，宿主升级不会自动更新浏览器扩展。当前协议版本为 1，旧扩展可继续使用其声明的能力，新增能力需要单独升级扩展。

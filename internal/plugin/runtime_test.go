@@ -43,6 +43,11 @@ func TestCommandForInstallationUsesCurrentArtifactRuntime(t *testing.T) {
 		GOOS: runtime.GOOS, GOARCH: runtime.GOARCH, Path: "plugin", Size: 1, SHA256: strings.Repeat("0", 64),
 		Runtime: &ArtifactRuntime{Mode: "interpreter", Command: "go", Args: []string{"run", "{artifact}"}},
 	}}}
+	manifest.SchemaVersion = 1
+	manifest.ID, manifest.Version = "example.old", "0.1.0"
+	manifest.Name, manifest.Vendor, manifest.Description, manifest.URL = "Old plugin", "Example", "Legacy monitor", "https://example.com"
+	manifest.Protocol = ProtocolRange{Min: 1, Max: 1}
+	manifest.Modules = []core.PluginModule{{Type: "old", Name: "Old", Version: "1", ConfigVersion: "1", ResultSchemaVersion: "1"}}
 	data, err := json.Marshal(manifest)
 	if err != nil {
 		t.Fatal(err)
@@ -64,6 +69,11 @@ func TestCommandForInstallationUsesManifestRuntimeDefault(t *testing.T) {
 			GOOS: runtime.GOOS, GOARCH: runtime.GOARCH, Path: "plugin", Size: 1, SHA256: strings.Repeat("0", 64),
 		}},
 	}
+	manifest.SchemaVersion = 1
+	manifest.ID, manifest.Version = "example.old", "0.1.0"
+	manifest.Name, manifest.Vendor, manifest.Description, manifest.URL = "Old plugin", "Example", "Legacy monitor", "https://example.com"
+	manifest.Protocol = ProtocolRange{Min: 1, Max: 1}
+	manifest.Modules = []core.PluginModule{{Type: "old", Name: "Old", Version: "1", ConfigVersion: "1", ResultSchemaVersion: "1"}}
 	data, err := json.Marshal(manifest)
 	if err != nil {
 		t.Fatal(err)
@@ -81,4 +91,13 @@ func TestCommandForInstallationUsesManifestRuntimeDefault(t *testing.T) {
 func execLookPathForTest(command string) (string, error) {
 	path, err := exec.LookPath(command)
 	return path, err
+}
+
+func TestCommandForInstallationRejectsIncompatibleProtocol(t *testing.T) {
+	manifest := Manifest{SchemaVersion: 1, ID: "example.old", Version: "0.1.0", Name: "Old", Vendor: "Example", Description: "Old plugin", URL: "https://example.com", Protocol: ProtocolRange{Min: 2, Max: 2}}
+	raw, _ := json.Marshal(manifest)
+	_, err := commandForInstallation(core.PluginInstallation{BinaryPath: "/unused/plugin", Manifest: raw})
+	if err == nil || !strings.Contains(err.Error(), "does not include host protocol 1") {
+		t.Fatalf("expected protocol incompatibility, got %v", err)
+	}
 }

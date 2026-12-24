@@ -176,7 +176,7 @@ header a[href*="/user/self"] [data-e2e="live-avatar"] img
 
 ## 实现进展
 
-源码位于 [`plugins/social-media`](../../plugins/social-media/README.md)，目前提供 `social-media-douyin` 模块。平台导航、登录判断和 DOM 快照放在 `platforms/douyin`，计数解析放在公共 `metrics` 包。
+源码位于 [`plugins/social-media`](https://github.com/hanxuanyu/meerkit/tree/main/plugins/social-media)，目前提供 `social-media-douyin` 模块。平台导航、登录判断和 DOM 快照放在 `platforms/douyin`，计数解析放在公共 `metrics` 包。
 
 粉丝数与作品、获赞、关注数共用整数及 `万`、`亿`、`w`、`W` 缩略值解析，输出原文、换算值和约数标记。当前未取得过万粉丝账号的真实页面样本，该场景已覆盖解析测试，仍需后续真实 DOM 验证。
 

@@ -2,65 +2,56 @@
 
 [English](README.en.md) · [发布文档](../docs/development/releasing.md)
 
-此目录提供 Unix Shell 与 Windows PowerShell 的等效发布流程。脚本只构建 Meerkit 宿主、通用检查工具和仓库内的 Go 官方插件，不负责构建第三方语言插件。
+应用本体、监控插件和浏览器扩展独立发布。所有命令从仓库根目录执行。
 
-## 脚本
-
-| Shell | PowerShell | 用途 |
+| 命令 | 输出 | 内容 |
 | --- | --- | --- |
-| `package-plugins.sh` | `package-plugins.ps1` | 构建单个或全部官方插件，可生成密钥和签名 |
-| `package.sh` | `package.ps1` | 构建前端、宿主、`meerkit-plugincheck` 和官方插件发布包 |
+| `make package VERSION=v0.1.0 TARGETS=linux/amd64` | `dist/releases/meerkit-linux-amd64.tar.gz` | 内嵌前端的宿主、文档、示例配置和许可证 |
+| `make package-plugins TARGETS=linux/amd64` | `dist/plugins` | 每个监控插件的独立平台包，跳过 template |
+| `make package-plugin PLUGIN=plugins/network TARGETS=linux/amd64` | `dist/plugins` | 指定监控插件包 |
+| `make package-browser` | `dist/browser-extension/meerkit-browser-agent-<版本>.zip` | 浏览器扩展运行资源和许可证 |
 
-脚本应从仓库根目录运行。默认目标是当前 `GOOS/GOARCH`，多个目标用逗号分隔。
+Make 的宿主与监控插件打包默认覆盖 macOS、Linux、Windows 的 amd64 和 arm64。可用 `RELEASE_OUTPUT`、`PLUGIN_OUTPUT`、`BROWSER_OUTPUT` 覆盖输出目录。
+
+## 直接调用
 
 ```bash
+scripts/package.sh dist/releases linux/amd64
+scripts/package-plugins.sh dist/plugins linux/amd64
 scripts/package-plugins.sh --plugin plugins/network --targets current
-scripts/package-plugins.sh dist/plugins linux/amd64,windows/amd64
-scripts/package.sh dist/releases darwin/arm64,linux/amd64,windows/amd64
+go run ./cmd/browserpack --output dist/browser-extension
 ```
 
-`plugins/template` 是源码模板，批量打包时会跳过。
+```powershell
+./scripts/package.ps1 -Output dist/releases -Targets linux/amd64 -Version v0.1.0
+./scripts/package-plugins.ps1 -Output dist/plugins -Targets linux/amd64
+go run ./cmd/browserpack --output dist/browser-extension
+```
 
-## 签名
+宿主及监控插件脚本直接调用时默认当前平台，多平台用逗号分隔。宿主 Shell 脚本为 Windows 输出 ZIP，其他平台输出 tar.gz。宿主 PowerShell 脚本沿用所有平台输出 ZIP 的行为。
+
+宿主包和包内目录固定命名为 `meerkit-<系统>-<架构>`，同名产物会被覆盖。版本、完整 Git commit 和平台保存在 `BUILD_INFO.txt`。`MEERKIT_VERSION` 或 PowerShell `-Version` 设置宿主版本。所有宿主 Go 构建使用 `CGO_ENABLED=0` 和 `-trimpath`。
+
+浏览器扩展版本独立取自 `browser-extension/manifest.json`，ZIP 根目录包含 manifest，可直接解压加载。测试、开发工具和运行数据不进入扩展包。
+
+## 监控插件签名
 
 ```bash
-scripts/package-plugins.sh --generate-key ./keys/meerkit-release
-
-MEERKIT_PLUGIN_SIGN_KEY=./keys/meerkit-release.private.key \
-MEERKIT_PLUGIN_KEY_ID=meerkit-release-2026 \
-scripts/package-plugins.sh dist/plugins linux/amd64,windows/amd64
+make generate-key KEY_PREFIX=./keys/meerkit-release
+make package-plugins TARGETS=linux/amd64 \
+  SIGN_KEY=./keys/meerkit-release.private.key KEY_ID=meerkit-release-2026
 ```
 
-私钥与 key ID 必须同时设置。私钥只应保存在发布环境或 CI 密钥系统中；脚本生成的公钥可用于发布指纹或配置 `plugins.trusted_keys`。密钥生成拒绝覆盖已有文件。
+直接调用插件脚本时使用 `MEERKIT_PLUGIN_SIGN_KEY` 与 `MEERKIT_PLUGIN_KEY_ID` 环境变量，两者必须同时设置。私钥仅保存在发布环境，不应进入任何产物。公钥指纹需要部署方核对，也可配置 `plugins.trusted_keys`。
 
-## 完整发布包
+## 部署与升级
+
+正式宿主不会自动导入旁边的 `plugins/`。监控插件通过管理页独立导入、信任和启用。应用升级先停机并备份数据库、数据及配置，然后仅替换宿主二进制，保持原工作目录和数据路径。数据库自动迁移仍可能影响回退。
+
+`meerkit-plugincheck` 不再进入宿主包，需要时单独构建。
 
 ```bash
-MEERKIT_VERSION=v0.1.0 \
-MEERKIT_PLUGIN_SIGN_KEY=./keys/meerkit-release.private.key \
-MEERKIT_PLUGIN_KEY_ID=meerkit-release-2026 \
-scripts/package.sh dist/releases linux/amd64,linux/arm64
+go build -o meerkit-plugincheck ./cmd/plugincheck
 ```
 
-每个平台输出一个独立压缩包，包含：
-
-```text
-meerkit
-meerkit-plugincheck
-plugins/
-README.md
-README.en.md
-LICENSE
-config.example.yaml
-BUILD_INFO.txt
-```
-
-压缩包及包内顶层目录使用稳定的 `meerkit-<系统>-<架构>` 名称，例如 `meerkit-linux-amd64.tar.gz` 和 `meerkit-windows-amd64.zip`。版本号和 Git hash 不参与命名，同一目标重复打包会覆盖原压缩包。`BUILD_INFO.txt` 记录 `version`、完整的 `git_commit` 和 `target`，无法获取 Git commit 时记录 `unknown`。`MEERKIT_VERSION`（或 PowerShell 的 `-Version`）仍用于宿主版本和包内版本信息。
-
-Windows 输出 `.zip` 和 `.exe`；其他平台输出 `.tar.gz`。所有 Go 构建使用 `CGO_ENABLED=0` 与 `-trimpath`。完整包中的官方插件共享同一签名密钥。
-
-常用流程也可通过根 `Makefile` 调用：`make generate-key`、`make package-plugin`、`make package-plugins` 和 `make package`（或 `make package-release`）。Make 打包命令默认覆盖 macOS、Linux、Windows 的 amd64 和 arm64，可通过 `TARGETS` 覆盖；直接调用脚本仍默认当前平台。
-
-## 许可证
-
-脚本随 Meerkit 以 [Apache License 2.0](../LICENSE) 开源，完整发布包会携带根 `LICENSE`。
+第三方语言插件自行构建制品，遵循插件包格式与协议。兼容边界和升级说明见[发布文档](../docs/development/releasing.md)与[部署文档](../docs/operations/deployment.md)。

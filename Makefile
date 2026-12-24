@@ -11,6 +11,7 @@ WEB_DIR ?= web
 DOCS_DIR ?= docs
 PLUGIN_OUTPUT ?= dist/plugins
 RELEASE_OUTPUT ?= dist/releases
+BROWSER_OUTPUT ?= dist/browser-extension
 TARGETS ?= darwin/amd64,darwin/arm64,linux/amd64,linux/arm64,windows/amd64,windows/arm64
 PLUGIN ?=
 KEY_PREFIX ?= keys/meerkit-official
@@ -24,7 +25,7 @@ DEV_BACKEND_WAIT_SECONDS ?= 60
 
 .PHONY: help deps dev dev-backend dev-frontend dev-tools frontend-build prepare-frontend-assets \
 	docs-dev docs-build docs-preview \
-	package package-plugins package-plugin package-release plugins release generate-key keygen clean reset
+	package package-plugins package-plugin package-browser package-release plugins release generate-key keygen clean reset
 
 help:
 	@printf '%s\n' \
@@ -41,8 +42,9 @@ help:
 		'  make docs-preview       Preview the built documentation site' \
 		'  make package-plugins    Package all publishable plugins' \
 		'  make package-plugin     Package PLUGIN=<plugin directory>' \
-		'  make package            Build complete production archives for all six targets' \
-		'  make package-release    Build complete production archives' \
+		'  make package-browser    Package the browser extension separately' \
+		'  make package            Build host archives for all six targets' \
+		'  make package-release    Build host archives' \
 		'  make generate-key       Generate an Ed25519 signing key pair' \
 		'  make clean              Remove generated build artifacts' \
 		'  make reset              Remove build artifacts and local runtime state' \
@@ -175,10 +177,11 @@ package-plugin:
 		exit 2; \
 	fi
 
+package-browser:
+	$(GO) run ./cmd/browserpack --output "$(BROWSER_OUTPUT)"
+
 package-release:
 	@MEERKIT_VERSION="$(VERSION)" \
-		MEERKIT_PLUGIN_SIGN_KEY="$(SIGN_KEY)" \
-		MEERKIT_PLUGIN_KEY_ID="$(KEY_ID)" \
 		./scripts/package.sh "$(RELEASE_OUTPUT)" "$(TARGETS)"
 
 generate-key:

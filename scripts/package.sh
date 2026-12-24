@@ -20,14 +20,10 @@ for target in $targets; do
   stage=$(mktemp -d "${TMPDIR:-/tmp}/meerkit-release.XXXXXX")
   release_name="meerkit-$goos-$goarch"
   release_dir="$stage/$release_name"
-  mkdir -p "$release_dir/plugins"
+  mkdir -p "$release_dir"
   binary="meerkit"
-  plugincheck_binary="meerkit-plugincheck"
   [ "$goos" = "windows" ] && binary="meerkit.exe"
-  [ "$goos" = "windows" ] && plugincheck_binary="meerkit-plugincheck.exe"
   GOOS="$goos" GOARCH="$goarch" CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=$version" -o "$release_dir/$binary" .
-  GOOS="$goos" GOARCH="$goarch" CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o "$release_dir/$plugincheck_binary" ./cmd/plugincheck
-  scripts/package-plugins.sh "$release_dir/plugins" "$goos/$goarch"
   cp README.md README.en.md LICENSE config.example.yaml "$release_dir/"
   printf 'version=%s\ngit_commit=%s\ntarget=%s/%s\n' "$version" "$git_commit" "$goos" "$goarch" > "$release_dir/BUILD_INFO.txt"
   if [ "$goos" = "windows" ]; then

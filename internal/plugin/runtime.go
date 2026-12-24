@@ -6,6 +6,8 @@ import (
 	"os/exec"
 
 	"meerkit/internal/core"
+
+	"github.com/hanxuanyu/meerkit/sdk"
 )
 
 func NewArtifactCommand(artifactPath string, runtimeConfig ArtifactRuntime) (*exec.Cmd, error) {
@@ -36,6 +38,9 @@ func commandForInstallation(installation core.PluginInstallation) (*exec.Cmd, er
 	var manifest Manifest
 	if err := json.Unmarshal(installation.Manifest, &manifest); err != nil {
 		return nil, fmt.Errorf("decode installed plugin manifest: %w", err)
+	}
+	if err := manifest.Validate(sdk.ProtocolVersion); err != nil {
+		return nil, fmt.Errorf("installed plugin compatibility: %w", err)
 	}
 	var artifact *Artifact
 	if len(manifest.Artifacts) != 0 {

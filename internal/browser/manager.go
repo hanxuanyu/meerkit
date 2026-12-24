@@ -18,6 +18,8 @@ import (
 	"github.com/gorilla/websocket"
 	"github.com/hanxuanyu/meerkit/sdk"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/wrapperspb"
 )
 
@@ -616,16 +618,16 @@ func (m *Manager) ServePluginBridge(ctx context.Context, pluginID string, conn g
 	stream, err := sdk.NewBrowserBridgeClient(conn).Session(sessionCtx)
 	if err != nil {
 		if ready != nil {
-			ready <- err
+			ready <- optionalBridgeError(err)
 		}
-		return err
+		return optionalBridgeError(err)
 	}
 	first, err := stream.Recv()
 	if err != nil {
 		if ready != nil {
-			ready <- err
+			ready <- optionalBridgeError(err)
 		}
-		return err
+		return optionalBridgeError(err)
 	}
 	var hello sdk.BrowserBridgeEnvelope
 	if json.Unmarshal(first.Value, &hello) != nil || hello.Type != "ready" {
@@ -1048,4 +1050,12 @@ func (agent *agentConnection) close(cause error) {
 		agent.chunks = make(map[string]*responseAssembly)
 		agent.pendingMu.Unlock()
 	})
+}
+
+// Plugins using protocol v1 before BrowserBridge was added can run without it.
+func optionalBridgeError(err error) error {
+	if status.Code(err) == codes.Unimplemented {
+		return nil
+	}
+	return err
 }

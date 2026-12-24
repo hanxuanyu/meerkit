@@ -2,65 +2,55 @@
 
 [中文](README.md) · [Release documentation](../docs/development/releasing.md)
 
-This directory provides equivalent Unix Shell and Windows PowerShell release flows. The scripts build the Meerkit host, general conformance checker, and Go official plugins in this repository. They do not build third-party language plugins.
+The host, monitor plugins, and browser extension are published separately. Run commands from the repository root.
 
-## Scripts
-
-| Shell | PowerShell | Purpose |
+| Command | Output | Contents |
 | --- | --- | --- |
-| `package-plugins.sh` | `package-plugins.ps1` | Build one or all official plugins, generate keys, and optionally sign packages |
-| `package.sh` | `package.ps1` | Build the frontend, host, `meerkit-plugincheck`, and official plugin release archives |
+| `make package VERSION=v0.1.0 TARGETS=linux/amd64` | `dist/releases/meerkit-linux-amd64.tar.gz` | Host with embedded frontend, documentation, example configuration, and license |
+| `make package-plugins TARGETS=linux/amd64` | `dist/plugins` | Separate monitor plugin archives, skipping template |
+| `make package-plugin PLUGIN=plugins/network TARGETS=linux/amd64` | `dist/plugins` | One monitor plugin |
+| `make package-browser` | `dist/browser-extension/meerkit-browser-agent-<version>.zip` | Browser extension runtime assets and license |
 
-Run scripts from the repository root. The default target is the current `GOOS/GOARCH`; separate multiple targets with commas.
+Make defaults to amd64 and arm64 for macOS, Linux, and Windows for host and monitor packages. Override `TARGETS`, `RELEASE_OUTPUT`, `PLUGIN_OUTPUT`, and `BROWSER_OUTPUT` as needed.
 
-```bash
-scripts/package-plugins.sh --plugin plugins/network --targets current
-scripts/package-plugins.sh dist/plugins linux/amd64,windows/amd64
-scripts/package.sh dist/releases darwin/arm64,linux/amd64,windows/amd64
-```
-
-Bulk packaging skips `plugins/template` because it is source scaffolding.
-
-## Signing
+## Direct invocation
 
 ```bash
-scripts/package-plugins.sh --generate-key ./keys/meerkit-release
-
-MEERKIT_PLUGIN_SIGN_KEY=./keys/meerkit-release.private.key \
-MEERKIT_PLUGIN_KEY_ID=meerkit-release-2026 \
-scripts/package-plugins.sh dist/plugins linux/amd64,windows/amd64
+scripts/package.sh dist/releases linux/amd64
+scripts/package-plugins.sh dist/plugins linux/amd64
+go run ./cmd/browserpack --output dist/browser-extension
 ```
 
-The private key and key ID must be set together. Keep the private key in the release environment or a CI secret store. The generated public key can publish a fingerprint or preconfigure `plugins.trusted_keys`. Key generation refuses to overwrite existing files.
+```powershell
+./scripts/package.ps1 -Output dist/releases -Targets linux/amd64 -Version v0.1.0
+./scripts/package-plugins.ps1 -Output dist/plugins -Targets linux/amd64
+go run ./cmd/browserpack --output dist/browser-extension
+```
 
-## Complete release
+Host and monitor scripts default to the current platform. Multiple targets are comma-separated. The host Shell script creates ZIP archives for Windows and tar.gz archives for other systems. The host PowerShell script retains ZIP output for every target.
+
+Host archives and their top-level directories use stable `meerkit-<os>-<arch>` names. Rebuilding replaces the same archive. `BUILD_INFO.txt` records the version, full Git commit, and target. Set the host version through `MEERKIT_VERSION` or PowerShell `-Version`. Host builds use `CGO_ENABLED=0` and `-trimpath`.
+
+The browser ZIP uses the independent version from `browser-extension/manifest.json`. Its root contains the manifest and runtime assets. Tests and development tools are excluded.
+
+## Monitor plugin signing
 
 ```bash
-MEERKIT_VERSION=v0.1.0 \
-MEERKIT_PLUGIN_SIGN_KEY=./keys/meerkit-release.private.key \
-MEERKIT_PLUGIN_KEY_ID=meerkit-release-2026 \
-scripts/package.sh dist/releases linux/amd64,linux/arm64
+make generate-key KEY_PREFIX=./keys/meerkit-release
+make package-plugins TARGETS=linux/amd64 \
+  SIGN_KEY=./keys/meerkit-release.private.key KEY_ID=meerkit-release-2026
 ```
 
-Each target archive contains:
+Direct plugin scripts read `MEERKIT_PLUGIN_SIGN_KEY` and `MEERKIT_PLUGIN_KEY_ID` together. Keep the private key in the release environment. Verify publisher fingerprints during import or configure `plugins.trusted_keys`.
 
-```text
-meerkit
-meerkit-plugincheck
-plugins/
-README.md
-README.en.md
-LICENSE
-config.example.yaml
-BUILD_INFO.txt
+## Deployment and upgrades
+
+Release hosts do not import sibling `plugins/` archives automatically. Import, trust, and enable monitor plugins through the management page. Before replacing the host binary, stop the application and back up its database, data, and configuration. Keep the original working directory and data paths. Database migrations can affect rollback.
+
+The host archive no longer includes `meerkit-plugincheck`. Build it separately when needed.
+
+```bash
+go build -o meerkit-plugincheck ./cmd/plugincheck
 ```
 
-Archives and their top-level directories use the stable name `meerkit-<os>-<arch>`, such as `meerkit-linux-amd64.tar.gz` and `meerkit-windows-amd64.zip`. Versions and Git hashes are omitted from names. Rebuilding a target replaces its previous archive. `BUILD_INFO.txt` records `version`, the full `git_commit`, and `target`, using `unknown` when the Git commit is unavailable. `MEERKIT_VERSION` (or PowerShell's `-Version`) still sets the host version and the version recorded inside the archive.
-
-Windows produces `.zip` archives and `.exe` files; other targets produce `.tar.gz`. All Go builds use `CGO_ENABLED=0` and `-trimpath`. Official plugins in a complete release share the same signing key.
-
-The root `Makefile` exposes the common flows as `make generate-key`, `make package-plugin`, `make package-plugins`, and `make package` (or `make package-release`). The Make packaging commands default to amd64 and arm64 for macOS, Linux, and Windows. Override `TARGETS` to select platforms. Direct script calls still default to the current platform.
-
-## License
-
-These scripts are licensed with Meerkit under the [Apache License 2.0](../LICENSE), and complete release archives include the root `LICENSE`.
+Third-party language plugins build their own artifacts against the documented package and protocol contracts. See the [release documentation](../docs/development/releasing.md) for compatibility requirements.
