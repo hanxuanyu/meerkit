@@ -25,6 +25,8 @@ type statusBoardItemPayload struct {
 	Invert                 *bool                     `json:"invert"`
 	Thresholds             *[]core.StatusThreshold   `json:"thresholds"`
 	HistoryLimit           *int                      `json:"history_limit"`
+	SortOrder              *int                      `json:"sort_order"`
+	GridWidth              *int                      `json:"grid_width"`
 	Visualization          *core.StatusVisualization `json:"visualization"`
 	TrendRules             *[]core.TrendRule         `json:"trend_rules"`
 	NotificationChannelIDs *[]string                 `json:"notification_channel_ids"`
@@ -32,6 +34,12 @@ type statusBoardItemPayload struct {
 
 type statusBoardSharePayload struct {
 	Name       string   `json:"name"`
+	MonitorIDs []string `json:"monitor_ids"`
+	ItemIDs    []string `json:"item_ids"`
+}
+
+type statusBoardShareUpdatePayload struct {
+	Name       *string  `json:"name"`
 	MonitorIDs []string `json:"monitor_ids"`
 	ItemIDs    []string `json:"item_ids"`
 }
@@ -60,6 +68,8 @@ type publicStatusBoardItem struct {
 	Unit             string                   `json:"unit,omitempty"`
 	SampleCount      int                      `json:"sample_count"`
 	Sampled          bool                     `json:"sampled"`
+	SortOrder        int                      `json:"sort_order"`
+	GridWidth        int                      `json:"grid_width"`
 }
 
 type publicStatusBoardGroup struct {
@@ -149,6 +159,47 @@ func (a *APIServer) createStatusBoardShare(c *gin.Context) {
 		return
 	}
 	writeJSON(c.Writer, http.StatusCreated, statusBoardShareCreated{StatusBoardShare: share, URL: "/shared/status-board/" + token})
+}
+
+func (a *APIServer) updateStatusBoardShare(c *gin.Context) {
+	if a.requireStatusBoard(c) == nil {
+		return
+	}
+	var payload statusBoardShareUpdatePayload
+	if err := decodeBody(c.Writer, c.Request, &payload); err != nil {
+		writeError(c.Writer, http.StatusBadRequest, "invalid_json", err.Error())
+		return
+	}
+	share, err := a.store.GetStatusBoardShare(c.Request.Context(), c.Param("id"))
+	if err != nil {
+		writeError(c.Writer, http.StatusNotFound, "share_not_found", "共享链接不存在")
+		return
+	}
+	if payload.Name == nil || payload.MonitorIDs == nil || payload.ItemIDs == nil {
+		writeError(c.Writer, http.StatusBadRequest, "validation_error", "name, monitor_ids and item_ids are required")
+		return
+	}
+	name := strings.TrimSpace(*payload.Name)
+	if name == "" || len([]rune(name)) > 80 {
+		writeError(c.Writer, http.StatusBadRequest, "validation_error", "分享名称不能为空且不能超过 80 个字符")
+		return
+	}
+	snapshot, err := a.statusBoard.Snapshot(c.Request.Context())
+	if err != nil {
+		writeError(c.Writer, http.StatusInternalServerError, "status_board_failed", err.Error())
+		return
+	}
+	monitorIDs, itemIDs, err := normalizeStatusBoardShareSelection(snapshot, payload.MonitorIDs, payload.ItemIDs)
+	if err != nil {
+		writeError(c.Writer, http.StatusBadRequest, "validation_error", err.Error())
+		return
+	}
+	share.Name, share.MonitorIDs, share.ItemIDs = name, monitorIDs, itemIDs
+	if err := a.store.UpdateStatusBoardShare(c.Request.Context(), share); err != nil {
+		writeError(c.Writer, http.StatusInternalServerError, "storage_error", err.Error())
+		return
+	}
+	writeJSON(c.Writer, http.StatusOK, statusBoardShareCreated{StatusBoardShare: share, URL: "/shared/status-board/" + share.Token})
 }
 
 func (a *APIServer) deleteStatusBoardShare(c *gin.Context) {
@@ -280,7 +331,7 @@ func filterPublicStatusBoardSnapshot(snapshot core.StatusBoardSnapshot, share co
 					activeRules++
 				}
 			}
-			publicGroup.Items = append(publicGroup.Items, publicStatusBoardItem{ID: item.ID, Name: item.Name, Enabled: item.Enabled, SourceLabel: item.SourceLabel, Samples: item.Samples, Current: item.Current, ActiveTrendRules: activeRules, Visualization: item.Visualization, Unit: item.Unit, SampleCount: item.SampleCount, Sampled: item.Sampled})
+			publicGroup.Items = append(publicGroup.Items, publicStatusBoardItem{ID: item.ID, Name: item.Name, Enabled: item.Enabled, SourceLabel: item.SourceLabel, Samples: item.Samples, Current: item.Current, ActiveTrendRules: activeRules, Visualization: item.Visualization, Unit: item.Unit, SampleCount: item.SampleCount, Sampled: item.Sampled, SortOrder: item.SortOrder, GridWidth: item.GridWidth})
 		}
 		if len(publicGroup.Items) > 0 {
 			response.Groups = append(response.Groups, publicGroup)
@@ -330,6 +381,16 @@ func (a *APIServer) createStatusBoardItem(c *gin.Context) {
 	if err := service.NormalizeAndValidate(c.Request.Context(), &item, true); err != nil {
 		writeError(c.Writer, http.StatusBadRequest, "validation_error", err.Error())
 		return
+	}
+	existing, err := a.store.ListStatusBoardItemsByMonitor(c.Request.Context(), item.MonitorID)
+	if err != nil {
+		writeError(c.Writer, http.StatusInternalServerError, "storage_error", err.Error())
+		return
+	}
+	for _, value := range existing {
+		if value.SortOrder >= item.SortOrder {
+			item.SortOrder = value.SortOrder + 1
+		}
 	}
 	if err := a.store.CreateStatusBoardItem(c.Request.Context(), item); err != nil {
 		writeError(c.Writer, http.StatusInternalServerError, "storage_error", err.Error())
@@ -447,6 +508,12 @@ func applyStatusBoardItemPayload(item *core.StatusBoardItem, payload statusBoard
 	}
 	if payload.HistoryLimit != nil {
 		item.HistoryLimit = *payload.HistoryLimit
+	}
+	if payload.SortOrder != nil {
+		item.SortOrder = *payload.SortOrder
+	}
+	if payload.GridWidth != nil {
+		item.GridWidth = *payload.GridWidth
 	}
 	if payload.Visualization != nil {
 		item.Visualization = *payload.Visualization

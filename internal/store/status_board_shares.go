@@ -41,8 +41,21 @@ func (s *Store) GetStatusBoardShareByToken(ctx context.Context, token string) (c
 	return statusBoardShareToDomain(model)
 }
 
+func (s *Store) GetStatusBoardShare(ctx context.Context, id string) (core.StatusBoardShare, error) {
+	model := new(statusBoardShareModel)
+	if err := s.orm.NewSelect().Model(model).Where("id = ?", id).Scan(ctx); err != nil {
+		return core.StatusBoardShare{}, err
+	}
+	return statusBoardShareToDomain(model)
+}
+
 func (s *Store) SetStatusBoardShareActive(ctx context.Context, id string, active bool) error {
 	_, err := s.orm.NewUpdate().Model((*statusBoardShareModel)(nil)).Set("active = ?", active).Where("id = ?", id).Exec(ctx)
+	return err
+}
+
+func (s *Store) UpdateStatusBoardShare(ctx context.Context, share core.StatusBoardShare) error {
+	_, err := s.orm.NewUpdate().Model((*statusBoardShareModel)(nil)).Set("name = ?", share.Name).Set("monitor_ids_json = ?", jsonString(share.MonitorIDs)).Set("item_ids_json = ?", jsonString(share.ItemIDs)).Where("id = ?", share.ID).Exec(ctx)
 	return err
 }
 

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { Copy, ExternalLink, EyeOff, Link2, LoaderCircle, Plus, RotateCcw, Share2, Trash2 } from "lucide-react";
+import { Copy, ExternalLink, EyeOff, Link2, LoaderCircle, Plus, RotateCcw, Share2, Trash2, Pencil, X } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "../../lib/api";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "../../components/ui/AlertDialog";
@@ -18,6 +18,7 @@ export function StatusBoardShareDialog({ open, snapshot, onOpenChange, notify })
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [changeTarget, setChangeTarget] = useState(null);
+  const [editingShare, setEditingShare] = useState(null);
 
   const selectedMonitorIDs = useMemo(() => new Set(monitorIDs), [monitorIDs]);
   const selectedItemIDs = useMemo(() => new Set(itemIDs), [itemIDs]);
@@ -46,7 +47,17 @@ export function StatusBoardShareDialog({ open, snapshot, onOpenChange, notify })
     if (!selectionCount) { toast.error("请至少选择一个分组或看板项"); return; }
     setBusy(true);
     try {
-      const result = await api("/api/v1/status-board/shares", { method: "POST", body: JSON.stringify({ name: name.trim(), monitor_ids: monitorIDs, item_ids: itemIDs }) });
+      const result = await api(editingShare ? `/api/v1/status-board/shares/${editingShare.id}` : "/api/v1/status-board/shares", { method: editingShare ? "PATCH" : "POST", body: JSON.stringify({ name: name.trim(), monitor_ids: monitorIDs, item_ids: itemIDs }) });
+      if (editingShare) {
+        setShares((current) => current.map((share) => share.id === result.id ? result : share));
+        setEditingShare(null);
+        setMonitorIDs([]);
+        setItemIDs([]);
+        setName("状态看板分享");
+        toast.success("共享内容已更新，原链接保持不变");
+        setBusy(false);
+        return;
+      }
       const url = absoluteShareURL(result.url);
       setCreatedURL(url);
       setShares((current) => [result, ...current]);
@@ -58,6 +69,15 @@ export function StatusBoardShareDialog({ open, snapshot, onOpenChange, notify })
     } catch (error) { notify?.(error.message, "error"); }
     finally { setBusy(false); }
   };
+
+  const beginEditShare = (share) => {
+    setEditingShare(share);
+    setName(share.name);
+    setMonitorIDs(share.monitor_ids || []);
+    setItemIDs(share.item_ids || []);
+  };
+
+  const cancelEditShare = () => { setEditingShare(null); setName("状态看板分享"); setMonitorIDs([]); setItemIDs([]); };
 
   const copyCreatedURL = async () => {
     try { await navigator.clipboard.writeText(createdURL); toast.success("共享链接已复制"); }
@@ -92,10 +112,10 @@ export function StatusBoardShareDialog({ open, snapshot, onOpenChange, notify })
       <form onSubmit={createShare}>
         <div className="modal-body status-share-body">
           {createdURL && <div className="status-share-created"><div><Link2 size={15} /><span><strong>共享链接已生成</strong><small>可在下方管理列表中再次复制。</small></span></div><div><Input readOnly value={createdURL} aria-label="新创建的共享链接" /><IconButton type="button" size="default" title="复制共享链接" aria-label="复制共享链接" onClick={() => void copyCreatedURL()}><Copy size={14} /></IconButton><IconButton type="button" size="default" title="打开共享页面" aria-label="打开共享页面" onClick={() => window.open(createdURL, "_blank", "noopener,noreferrer")}><ExternalLink size={14} /></IconButton></div></div>}
-          <section className="status-share-create"><div className="status-share-section-title"><div><strong>新建分享</strong><span>选择整个分组可自动包含该分组后续新增的看板项。</span></div><span>{selectionCount} 项选择</span></div><label className="field"><Label>分享名称</Label><Input value={name} maxLength={80} onChange={(event) => setName(event.target.value)} placeholder="例如：公开服务状态" /></label><div className="status-share-selection">{(snapshot.groups || []).map((group) => { const groupSelected = selectedMonitorIDs.has(group.monitor.id); return <div className="status-share-group" key={group.monitor.id}><label><Checkbox checked={groupSelected} onCheckedChange={(checked) => toggleGroup(group, Boolean(checked))} /><span><strong>{group.monitor.name}</strong><small>整个分组 · {group.items.length} 个看板项</small></span></label><div>{group.items.map((item) => <label key={item.id}><Checkbox checked={groupSelected || selectedItemIDs.has(item.id)} disabled={groupSelected} onCheckedChange={(checked) => toggleItem(item.id, Boolean(checked))} /><span>{item.name}</span></label>)}</div></div>; })}</div></section>
-          <section className="status-share-management"><div className="status-share-section-title"><div><strong>共享链接管理</strong><span>停用后公共页面立即失效，可恢复或永久删除。</span></div><span>{shares.filter((share) => share.active).length} 个有效</span></div>{loading ? <div className="status-share-empty"><LoaderCircle className="spin" size={16} />正在加载...</div> : shares.length ? <div className="status-share-list">{shares.map((share) => <div className={`status-share-row${share.active ? "" : " is-inactive"}`} key={share.id}><span><strong>{share.name}<em>{share.active ? "有效" : "已停用"}</em></strong><small>{share.monitor_ids?.length || 0} 个分组 · {share.item_ids?.length || 0} 个单项 · {formatShareDate(share.created_at)}</small></span><div className="status-share-row-actions">{share.active ? <><IconButton type="button" size="sm" variant="ghost" title="复制共享链接" aria-label={`复制共享链接 ${share.name}`} disabled={busy} onClick={() => void copyManagedURL(share.url)}><Copy size={14} /></IconButton><IconButton type="button" size="sm" variant="ghost" title="打开共享页面" aria-label={`打开共享页面 ${share.name}`} disabled={busy} onClick={() => window.open(absoluteShareURL(share.url), "_blank", "noopener,noreferrer")}><ExternalLink size={14} /></IconButton><IconButton type="button" size="sm" variant="ghost" title="停用共享链接" aria-label={`停用共享链接 ${share.name}`} disabled={busy} onClick={() => setChangeTarget({ share, action: "disable" })}><EyeOff size={14} /></IconButton></> : <><IconButton type="button" size="sm" variant="ghost" title="恢复共享链接" aria-label={`恢复共享链接 ${share.name}`} disabled={busy} onClick={() => setChangeTarget({ share, action: "restore" })}><RotateCcw size={14} /></IconButton><IconButton className="is-destructive" type="button" size="sm" variant="ghost" title="永久删除共享链接" aria-label={`永久删除共享链接 ${share.name}`} disabled={busy} onClick={() => setChangeTarget({ share, action: "delete" })}><Trash2 size={14} /></IconButton></>}</div></div>)}</div> : <div className="status-share-empty">尚未创建共享链接</div>}</section>
+          <section className="status-share-create"><div className="status-share-section-title"><div><strong>{editingShare ? "编辑共享内容" : "新建分享"}</strong><span>选择整个分组可自动包含该分组后续新增的看板项，保存编辑不会更换链接。</span></div><span>{selectionCount} 项选择</span></div>{editingShare && <div className="status-share-editing"><span>正在编辑“{editingShare.name}”</span><Button type="button" size="sm" variant="ghost" onClick={cancelEditShare}><X size={13} />取消编辑</Button></div>}<label className="field"><Label>分享名称</Label><Input value={name} maxLength={80} onChange={(event) => setName(event.target.value)} placeholder="例如：公开服务状态" /></label><div className="status-share-selection">{(snapshot.groups || []).map((group) => { const groupSelected = selectedMonitorIDs.has(group.monitor.id); return <div className="status-share-group" key={group.monitor.id}><label><Checkbox checked={groupSelected} onCheckedChange={(checked) => toggleGroup(group, Boolean(checked))} /><span><strong>{group.monitor.name}</strong><small>整个分组 · {group.items.length} 个看板项</small></span></label><div>{group.items.map((item) => <label key={item.id}><Checkbox checked={groupSelected || selectedItemIDs.has(item.id)} disabled={groupSelected} onCheckedChange={(checked) => toggleItem(item.id, Boolean(checked))} /><span>{item.name}</span></label>)}</div></div>; })}</div></section>
+          <section className="status-share-management"><div className="status-share-section-title"><div><strong>共享链接管理</strong><span>停用后公共页面立即失效，可恢复或永久删除。</span></div><span>{shares.filter((share) => share.active).length} 个有效</span></div>{loading ? <div className="status-share-empty"><LoaderCircle className="spin" size={16} />正在加载...</div> : shares.length ? <div className="status-share-list">{shares.map((share) => <div className={`status-share-row${share.active ? "" : " is-inactive"}`} key={share.id}><span><strong>{share.name}<em>{share.active ? "有效" : "已停用"}</em></strong><small>{share.monitor_ids?.length || 0} 个分组 · {share.item_ids?.length || 0} 个单项 · {formatShareDate(share.created_at)}</small></span><div className="status-share-row-actions">{share.active ? <><IconButton type="button" size="sm" variant="ghost" title="编辑展示内容" aria-label={`编辑共享内容 ${share.name}`} disabled={busy} onClick={() => beginEditShare(share)}><Pencil size={14} /></IconButton><IconButton type="button" size="sm" variant="ghost" title="复制共享链接" aria-label={`复制共享链接 ${share.name}`} disabled={busy} onClick={() => void copyManagedURL(share.url)}><Copy size={14} /></IconButton><IconButton type="button" size="sm" variant="ghost" title="打开共享页面" aria-label={`打开共享页面 ${share.name}`} disabled={busy} onClick={() => window.open(absoluteShareURL(share.url), "_blank", "noopener,noreferrer")}><ExternalLink size={14} /></IconButton><IconButton type="button" size="sm" variant="ghost" title="停用共享链接" aria-label={`停用共享链接 ${share.name}`} disabled={busy} onClick={() => setChangeTarget({ share, action: "disable" })}><EyeOff size={14} /></IconButton></> : <><IconButton type="button" size="sm" variant="ghost" title="恢复共享链接" aria-label={`恢复共享链接 ${share.name}`} disabled={busy} onClick={() => setChangeTarget({ share, action: "restore" })}><RotateCcw size={14} /></IconButton><IconButton className="is-destructive" type="button" size="sm" variant="ghost" title="永久删除共享链接" aria-label={`永久删除共享链接 ${share.name}`} disabled={busy} onClick={() => setChangeTarget({ share, action: "delete" })}><Trash2 size={14} /></IconButton></>}</div></div>)}</div> : <div className="status-share-empty">尚未创建共享链接</div>}</section>
         </div>
-        <DialogFooter><Button type="button" variant="ghost" onClick={() => onOpenChange(false)} disabled={busy}>关闭</Button><Button type="submit" disabled={busy || !selectionCount || !name.trim()}>{busy ? <><LoaderCircle className="spin" size={15} />处理中...</> : <><Plus size={15} />创建共享链接</>}</Button></DialogFooter>
+        <DialogFooter><Button type="button" variant="ghost" onClick={() => onOpenChange(false)} disabled={busy}>关闭</Button><Button type="submit" disabled={busy || !selectionCount || !name.trim()}>{busy ? <><LoaderCircle className="spin" size={15} />处理中...</> : <><Plus size={15} />{editingShare ? "保存共享内容" : "创建共享链接"}</>}</Button></DialogFooter>
       </form>
     </DialogContent>
   </Dialog>

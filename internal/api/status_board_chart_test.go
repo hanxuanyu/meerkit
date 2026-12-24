@@ -48,8 +48,12 @@ func TestStatusBoardChartAPIAndPublicTimeRange(t *testing.T) {
 	if response.Code != http.StatusOK {
 		t.Fatalf("%d %s", response.Code, response.Body.String())
 	}
+	response = request(http.MethodPatch, "/", `{"grid_width":8,"sort_order":3}`, gin.Params{{Key: "id", Value: item.ID}}, server.updateStatusBoardItem)
+	if response.Code != http.StatusOK {
+		t.Fatalf("layout update failed: %d %s", response.Code, response.Body.String())
+	}
 	loaded, err := database.GetStatusBoardItem(ctx, item.ID)
-	if err != nil || loaded.Visualization.Type != "stat" || !loaded.RuntimeState.Rules["active"].Active || !loaded.RuntimeState.EvaluationStartedAt.Equal(item.RuntimeState.EvaluationStartedAt) {
+	if err != nil || loaded.Visualization.Type != "stat" || loaded.GridWidth != 8 || loaded.SortOrder != 3 || !loaded.RuntimeState.Rules["active"].Active || !loaded.RuntimeState.EvaluationStartedAt.Equal(item.RuntimeState.EvaluationStartedAt) {
 		t.Fatalf("presentation reset runtime: %+v %v", loaded, err)
 	}
 	response = request(http.MethodPatch, "/", `{"visualization":{"type":"line"}}`, gin.Params{{Key: "id", Value: item.ID}}, server.updateStatusBoardItem)
@@ -69,6 +73,14 @@ func TestStatusBoardChartAPIAndPublicTimeRange(t *testing.T) {
 	share := core.StatusBoardShare{ID: "chart-share", Name: "share", Token: token, ItemIDs: []string{item.ID}, Active: true, CreatedAt: now}
 	if err := database.CreateStatusBoardShare(ctx, share); err != nil {
 		t.Fatal(err)
+	}
+	response = request(http.MethodPatch, "/", `{"name":"edited share","monitor_ids":["monitor-chart-api"],"item_ids":[]}`, gin.Params{{Key: "id", Value: share.ID}}, server.updateStatusBoardShare)
+	if response.Code != http.StatusOK {
+		t.Fatalf("share edit failed: %d %s", response.Code, response.Body.String())
+	}
+	updatedShare, err := database.GetStatusBoardShareByToken(ctx, token)
+	if err != nil || updatedShare.Name != "edited share" || len(updatedShare.MonitorIDs) != 1 || updatedShare.MonitorIDs[0] != value.ID {
+		t.Fatalf("share link was not updated in place: %+v %v", updatedShare, err)
 	}
 	response = request(http.MethodGet, "/api/v1/public/status-board/"+token+"?range=1h", "", gin.Params{{Key: "token", Value: token}}, server.getPublicStatusBoardShare)
 	var public publicStatusBoardResponse

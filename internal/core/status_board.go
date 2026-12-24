@@ -85,6 +85,8 @@ type StatusBoardItem struct {
 	Invert                 bool                   `json:"invert"`
 	Thresholds             []StatusThreshold      `json:"thresholds"`
 	HistoryLimit           int                    `json:"history_limit"`
+	SortOrder              int                    `json:"sort_order"`
+	GridWidth              int                    `json:"grid_width"`
 	Visualization          StatusVisualization    `json:"visualization"`
 	TrendRules             []TrendRule            `json:"trend_rules"`
 	NotificationChannelIDs []string               `json:"notification_channel_ids"`

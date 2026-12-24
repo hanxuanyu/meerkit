@@ -7,7 +7,7 @@ import (
 
 func TestVisualizationTypes(t *testing.T) {
 	for _, valueType := range []string{"boolean", "number", "text"} {
-		for _, kind := range []string{"", "status", "stat", "line", "area", "bar", "scatter", "bad"} {
+		for _, kind := range []string{"", "status", "stat", "line", "smooth", "step", "area", "bar", "scatter", "bad"} {
 			item := core.StatusBoardItem{Source: core.StatusItemSource{ValueType: valueType}, Visualization: core.StatusVisualization{Type: kind}}
 			err := NormalizeVisualization(&item)
 			valid := kind == "" || kind == "status" || kind == "stat" || (valueType == "number" && kind != "bad")

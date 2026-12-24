@@ -66,7 +66,9 @@ type StatusBoardRepository interface {
 
 type StatusBoardShareRepository interface {
 	CreateStatusBoardShare(context.Context, core.StatusBoardShare) error
+	UpdateStatusBoardShare(context.Context, core.StatusBoardShare) error
 	ListStatusBoardShares(context.Context) ([]core.StatusBoardShare, error)
+	GetStatusBoardShare(context.Context, string) (core.StatusBoardShare, error)
 	GetStatusBoardShareByToken(context.Context, string) (core.StatusBoardShare, error)
 	SetStatusBoardShareActive(context.Context, string, bool) error
 	DeleteStatusBoardShare(context.Context, string) (bool, error)

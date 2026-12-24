@@ -16,7 +16,30 @@ func (s *Store) schemaMigrations() []schemaMigration {
 	return []schemaMigration{
 		{version: 1, name: "initial cross-database schema", up: s.createInitialSchema},
 		{version: 2, name: "status board visualization", up: s.addStatusVisualization},
+		{version: 3, name: "status board layout", up: s.addStatusBoardLayout},
 	}
+}
+
+func (s *Store) addStatusBoardLayout(ctx context.Context) error {
+	for _, column := range []struct{ name, definition string }{{"sort_order", "INTEGER NOT NULL DEFAULT 0"}, {"grid_width", "INTEGER NOT NULL DEFAULT 6"}} {
+		var count int
+		var err error
+		if s.databaseType == DatabaseMySQL {
+			err = s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='status_board_items' AND column_name=?`, column.name).Scan(&count)
+		} else {
+			err = s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM pragma_table_info('status_board_items') WHERE name=?`, column.name).Scan(&count)
+		}
+		if err != nil {
+			return err
+		}
+		if count > 0 {
+			continue
+		}
+		if _, err := s.db.ExecContext(ctx, "ALTER TABLE status_board_items ADD COLUMN "+column.name+" "+column.definition); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (s *Store) createAPITokenSchema(ctx context.Context) error {

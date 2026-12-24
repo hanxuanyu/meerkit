@@ -106,12 +106,12 @@ func exerciseStatusBoardItemAndNotificationEventPersistence(t *testing.T, databa
 	if err := database.CreateMonitor(ctx, monitor); err != nil {
 		t.Fatal(err)
 	}
-	item := core.StatusBoardItem{ID: "item", Name: "Latency", MonitorID: monitor.ID, Enabled: true, Source: core.StatusItemSource{Kind: core.StatusSourceResultField, ResultSet: "response", Field: "duration", ValueType: core.StatusValueNumber}, HistoryLimit: 60, RuntimeState: core.StatusItemRuntimeState{EvaluationStartedAt: now, Rules: map[string]core.TrendRuleState{}}, CreatedAt: now, UpdatedAt: now}
+	item := core.StatusBoardItem{ID: "item", Name: "Latency", MonitorID: monitor.ID, Enabled: true, Source: core.StatusItemSource{Kind: core.StatusSourceResultField, ResultSet: "response", Field: "duration", ValueType: core.StatusValueNumber}, HistoryLimit: 60, SortOrder: 4, GridWidth: 8, RuntimeState: core.StatusItemRuntimeState{EvaluationStartedAt: now, Rules: map[string]core.TrendRuleState{}}, CreatedAt: now, UpdatedAt: now}
 	if err := database.CreateStatusBoardItem(ctx, item); err != nil {
 		t.Fatal(err)
 	}
 	loaded, err := database.GetStatusBoardItem(ctx, item.ID)
-	if err != nil || loaded.Source.Field != "duration" || loaded.HistoryLimit != 60 {
+	if err != nil || loaded.Source.Field != "duration" || loaded.HistoryLimit != 60 || loaded.SortOrder != 4 || loaded.GridWidth != 8 {
 		t.Fatalf("loaded=%#v err=%v", loaded, err)
 	}
 	record := core.MonitorRecord{ID: "record", MonitorID: monitor.ID, ModuleType: "http", ModuleVersion: "1", StartedAt: now, FinishedAt: now, Success: true, ResultSchemaVersion: "1", Result: map[string]any{}, ResultHash: "hash", ConditionState: "false", EventType: "none", NotificationEvents: []core.RecordNotificationEvent{{ID: "event", Source: "status_trend", EventType: "trend_triggered", Deliveries: map[string]core.NotificationDelivery{"channel": {Status: "pending"}}}}}

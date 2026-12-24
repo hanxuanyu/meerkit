@@ -15,8 +15,8 @@ func TestSchemaMigrationsKeepTokenSchemaInV1(t *testing.T) {
 	defer database.Close()
 
 	migrations := database.schemaMigrations()
-	if len(migrations) != 2 || migrations[0].version != 1 || migrations[1].version != 2 {
-		t.Fatalf("expected v1 and v2 migrations, got %+v", migrations)
+	if len(migrations) != 3 || migrations[0].version != 1 || migrations[1].version != 2 || migrations[2].version != 3 {
+		t.Fatalf("expected v1 through v3 migrations, got %+v", migrations)
 	}
 	if migrations[0].name != "initial cross-database schema" {
 		t.Fatalf("unexpected initial migration name: %q", migrations[0].name)

@@ -28,6 +28,16 @@ func TestStatusBoardShareLifecycle(t *testing.T) {
 	if err != nil || loaded.ID != share.ID || !loaded.Active || len(loaded.MonitorIDs) != 1 || len(loaded.ItemIDs) != 1 {
 		t.Fatalf("loaded=%+v err=%v", loaded, err)
 	}
+	share.Name = "Updated status"
+	share.MonitorIDs = []string{"monitor-2"}
+	share.ItemIDs = []string{"item-2"}
+	if err := database.UpdateStatusBoardShare(ctx, share); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err = database.GetStatusBoardShare(ctx, share.ID)
+	if err != nil || loaded.Name != share.Name || loaded.Token != "public-token" || len(loaded.MonitorIDs) != 1 || loaded.MonitorIDs[0] != "monitor-2" || len(loaded.ItemIDs) != 1 || loaded.ItemIDs[0] != "item-2" {
+		t.Fatalf("edited share=%+v err=%v", loaded, err)
+	}
 	if err := database.SetStatusBoardShareActive(ctx, share.ID, false); err != nil {
 		t.Fatal(err)
 	}

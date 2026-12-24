@@ -104,6 +104,15 @@ func (s *Service) NormalizeAndValidate(ctx context.Context, item *core.StatusBoa
 	if item.HistoryLimit < 20 || item.HistoryLimit > 200 {
 		return errors.New("展示执行次数必须在 20 到 200 之间")
 	}
+	if item.GridWidth == 0 {
+		item.GridWidth = 6
+	}
+	if item.GridWidth < 1 || item.GridWidth > 12 {
+		return errors.New("看板网格宽度必须在 1 到 12 之间")
+	}
+	if item.SortOrder < 0 {
+		return errors.New("看板顺序不能小于 0")
+	}
 	monitorValue, err := s.store.GetMonitor(ctx, item.MonitorID)
 	if err != nil {
 		return errors.New("监控项不存在")
@@ -325,9 +334,9 @@ func NormalizeVisualization(item *core.StatusBoardItem) error {
 	switch item.Visualization.Type {
 	case "status", "stat":
 		return nil
-	case "line", "area", "bar", "scatter":
+	case "line", "smooth", "step", "area", "bar", "scatter":
 		if item.Source.ValueType != core.StatusValueNumber {
-			return errors.New("折线、面积、数值柱状和散点图仅支持数值来源")
+			return errors.New("折线、平滑曲线、阶梯折线、面积、数值柱状和散点图仅支持数值来源")
 		}
 		return nil
 	default:

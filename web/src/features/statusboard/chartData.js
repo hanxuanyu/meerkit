@@ -1,4 +1,4 @@
-export const chartTypes = { status: "状态条", line: "折线图", area: "面积图", bar: "数值柱状图", scatter: "散点图", stat: "指标卡" };
+export const chartTypes = { status: "状态条", line: "折线图", smooth: "平滑曲线", step: "阶梯折线", area: "面积图", bar: "数值柱状图", scatter: "散点图", stat: "指标卡" };
 export const rangePresets = { recent: "最近执行", "1h": "最近 1 小时", "6h": "最近 6 小时", "24h": "最近 24 小时", "7d": "最近 7 天", "30d": "最近 30 天", "90d": "最近 90 天", custom: "自定义时间" };
 export const sampleColors = { green: "#22a06b", lime: "#84a824", yellow: "#d4a017", amber: "#d99321", orange: "#e5702a", red: "#e05260", success: "#22a06b", warning: "#d99321", failure: "#e05260", unknown: "#94a3b8" };
 
@@ -26,7 +26,7 @@ export function numericSummary(samples = []) {
 }
 
 // Rich-text tooltips keep page-derived labels out of HTML rendering.
-export function chartOption(item, window, dark = false) {
+export function chartOption(item, window, dark = false, compact = false) {
   const type = item.visualization?.type || "line";
   const color = dark ? "#a5b4fc" : "#6366f1";
   const muted = dark ? "#a1a1aa" : "#71717a";
@@ -35,7 +35,7 @@ export function chartOption(item, window, dark = false) {
   return {
     animation: false,
     aria: { enabled: true, description: `${item.name}的历史数值图表` },
-    grid: { left: 62, right: 24, top: 22, bottom: 66 },
+    grid: { left: compact ? 42 : 62, right: compact ? 10 : 24, top: compact ? 12 : 22, bottom: compact ? 48 : 66 },
     tooltip: {
       trigger: "item", renderMode: "richText", confine: true,
       formatter: (params) => {
@@ -43,14 +43,16 @@ export function chartOption(item, window, dark = false) {
         return sample ? `${date(sample.started_at)}\n${item.name}  ${sample.display || "未知"}${item.unit ? ` ${item.unit}` : ""}\n${sample.label || "未知"}${sample.approximate ? " · 页面缩略约数" : ""}` : "";
       },
     },
-    xAxis: { type: "time", min: window ? Date.parse(window.from) : undefined, max: window ? Date.parse(window.to) : undefined, axisLabel: { color: muted, hideOverlap: true }, axisLine: { lineStyle: { color: border } }, splitLine: { show: false } },
-    yAxis: { type: "value", scale: type !== "bar" && type !== "area", name: item.unit || "", nameTextStyle: { color: muted }, axisLabel: { color: muted }, splitLine: { lineStyle: { color: border, type: "dashed" } } },
-    dataZoom: [{ type: "inside", filterMode: "none" }, { type: "slider", height: 16, bottom: 8, borderColor: border, textStyle: { color: muted }, showDetail: false }],
+    xAxis: { type: "time", min: window ? Date.parse(window.from) : undefined, max: window ? Date.parse(window.to) : undefined, axisLabel: { color: muted, hideOverlap: true, fontSize: compact ? 9 : 11, margin: compact ? 8 : 12 }, axisLine: { lineStyle: { color: border } }, splitLine: { show: false } },
+    yAxis: { type: "value", scale: type !== "bar" && type !== "area", name: compact ? "" : item.unit || "", nameTextStyle: { color: muted }, axisLabel: { color: muted, fontSize: compact ? 9 : 11, formatter: compact ? (value) => new Intl.NumberFormat("zh-CN", { notation: "compact", maximumFractionDigits: 1 }).format(value) : undefined }, splitLine: { lineStyle: { color: border, type: "dashed" } } },
+    dataZoom: [{ type: "inside", filterMode: "none", zoomOnMouseWheel: !compact, moveOnMouseMove: !compact, moveOnMouseWheel: false, preventDefaultMouseMove: false }, { type: "slider", height: compact ? 20 : 16, bottom: 2, borderColor: border, textStyle: { color: muted }, showDetail: false, brushSelect: false }],
     series: [{
       name: item.name, type: type === "scatter" ? "scatter" : type === "bar" ? "bar" : "line",
       data: numericPoints(item.samples), connectNulls: false,
-      showSymbol: true, symbolSize: type === "scatter" ? 7 : 5,
-      lineStyle: { width: 2, color }, itemStyle: { color },
+      showSymbol: !compact || type === "scatter", symbolSize: type === "scatter" ? (compact ? 6 : 7) : compact ? 3 : 5,
+      lineStyle: { width: compact ? 2.5 : 2, color }, itemStyle: { color },
+      ...(type === "smooth" ? { smooth: 0.35, smoothMonotone: "x" } : {}),
+      ...(type === "step" ? { step: "middle" } : {}),
       ...(type === "bar" ? { barMaxWidth: 22 } : {}),
       ...(type === "area" ? { areaStyle: { color, opacity: 0.12 } } : {}),
       emphasis: { focus: "series", scale: 1.5 },

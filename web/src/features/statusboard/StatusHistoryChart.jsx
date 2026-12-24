@@ -1,6 +1,8 @@
 import React, { useEffect, useRef, useState } from "react";
+import { Info } from "lucide-react";
 import { useTheme } from "../../lib/theme";
 import { chartOption, chartTypes, numericSummary } from "./chartData";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "../../components/ui/Tooltip";
 
 const number = (value) => new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 2 }).format(value);
 
@@ -11,10 +13,18 @@ export function StatusHistoryChart({ item, window, readOnly, monitorID, onOpenEx
   const { resolvedTheme } = useTheme();
   const [error, setError] = useState("");
   const [ready, setReady] = useState(false);
+  const [compact, setCompact] = useState(() => typeof globalThis.window !== "undefined" && globalThis.window.innerWidth <= 640);
   const type = item.visualization?.type || "status";
   const isStat = type === "stat";
   const summary = numericSummary(item.samples);
   latest.current = { item, window, dark: resolvedTheme === "dark", readOnly, monitorID, onOpenExecution };
+
+  useEffect(() => {
+    const update = () => setCompact(globalThis.window.innerWidth <= 640);
+    update();
+    globalThis.window.addEventListener("resize", update);
+    return () => globalThis.window.removeEventListener("resize", update);
+  }, []);
 
   useEffect(() => {
     if (isStat) return undefined;
@@ -28,7 +38,7 @@ export function StatusHistoryChart({ item, window, readOnly, monitorID, onOpenEx
       const instance = init(container.current);
       chart.current = instance;
       const current = latest.current;
-      instance.setOption(chartOption(current.item, current.window, current.dark), { notMerge: true });
+      instance.setOption(chartOption(current.item, current.window, current.dark, compact), { notMerge: true });
       instance.on("click", (event) => {
         const props = latest.current;
         if (!props.readOnly && event.data?.sample?.record_id) props.onOpenExecution?.(props.monitorID, event.data.sample.record_id);
@@ -47,22 +57,20 @@ export function StatusHistoryChart({ item, window, readOnly, monitorID, onOpenEx
       chart.current?.dispose();
       chart.current = null;
     };
-  }, [isStat]);
+  }, [isStat, compact]);
 
   useEffect(() => {
     if (!chart.current) return;
-    const option = chartOption(item, window, resolvedTheme === "dark");
+    const option = chartOption(item, window, resolvedTheme === "dark", compact);
     const zoom = chart.current.getOption().dataZoom?.[0];
     if (zoom) option.dataZoom = option.dataZoom.map((entry) => ({ ...entry, start: zoom.start, end: zoom.end }));
     chart.current.setOption(option, { notMerge: true });
-  }, [item, window, resolvedTheme]);
+  }, [item, window, resolvedTheme, compact]);
 
-  return <div className={`status-history-panel${isStat ? " is-stat" : ""}`}>
-    <div className="status-chart-meta"><span>{chartTypes[type]} · {item.samples.length} 个展示点{item.sampled ? ` / ${item.sample_count} 次执行 · 已按时间抽样` : ""}</span><span>{window ? "所选时间范围" : "最近执行记录"}</span></div>
+  return <TooltipProvider delayDuration={220}><div className={`status-history-panel${isStat ? " is-stat" : ""}`}>
+    <div className="status-chart-meta"><Tooltip><TooltipTrigger asChild><button type="button" className="status-chart-info" aria-label={`${item.name}图表信息`}><Info size={14} /></button></TooltipTrigger><TooltipContent className="status-item-tooltip"><strong>{chartTypes[type]}</strong><span>展示 {item.samples.length} / {item.sample_count} 次执行{item.sampled ? "，已按时间抽样" : ""}</span><span>{window ? "所选时间范围" : "最近执行记录"}</span>{summary && <span>最小 {number(summary.min)} · 最大 {number(summary.max)} · 均值 {number(summary.average)}</span>}{item.samples.some((sample) => sample.approximate) && <span>包含页面缩略换算值，读数为近似值</span>}{item.sampled && <span>抽样可能遗漏短时峰值，可缩小时间范围查看细节</span>}</TooltipContent></Tooltip></div>
     {isStat ? <div className="status-stat-value"><strong>{item.current?.display || "暂无数据"}</strong>{item.current?.numeric != null && item.unit && <span>{item.unit}</span>}<small>{item.current ? new Date(item.current.started_at).toLocaleString("zh-CN", { hour12: false }) : "等待监控执行"}</small></div> : <div className="status-chart-shell"><div ref={container} className="status-history-chart" role="img" aria-label={`${item.name}的${chartTypes[type]}，${item.samples.length} 个采样点`} />{(!ready || error || !summary) && <div className="status-chart-message">{error || (!ready ? "正在加载图表…" : "所选范围内暂无有效数值")}</div>}</div>}
-    {summary && <div className="status-chart-summary"><span>最小 <strong>{number(summary.min)}</strong></span><span>最大 <strong>{number(summary.max)}</strong></span>{type !== "line" && <span>均值 <strong>{number(summary.average)}</strong></span>}<span>首尾变化 <strong>{summary.delta > 0 ? "+" : ""}{number(summary.delta)}</strong></span></div>}
-    {item.samples.some((sample) => sample.approximate) && <p className="status-chart-note">含页面缩略约数，换算值及变化量仅供参考。</p>}
-    {item.sampled && <p className="status-chart-note">统计基于展示点，抽样可能遗漏峰值和短暂异常。缩小时间范围可查看更多细节。</p>}
-    {!readOnly && !isStat && <p className="status-chart-note">滚轮缩放或拖动底部时间轴，点击数据点查看执行记录。</p>}
-  </div>;
+    {summary && <div className="status-chart-summary"><span>最小 <strong>{number(summary.min)}</strong></span><span>最大 <strong>{number(summary.max)}</strong></span>{type !== "line" && !compact && <span>均值 <strong>{number(summary.average)}</strong></span>}<span>首尾变化 <strong>{summary.delta > 0 ? "+" : ""}{number(summary.delta)}</strong></span></div>}
+    {!readOnly && !isStat && <span className="sr-only">拖动时间轴或双指缩放，点击数据点查看执行记录。</span>}
+  </div></TooltipProvider>;
 }
