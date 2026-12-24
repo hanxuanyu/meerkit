@@ -29,6 +29,7 @@ func TestNormalizeStatusBoardShareSelectionSupportsGroupsAndItems(t *testing.T) 
 func TestPublicStatusBoardSnapshotDoesNotExposeMonitorConfiguration(t *testing.T) {
 	snapshot := shareTestSnapshot()
 	snapshot.Groups[0].Items[0].Visualization = core.StatusVisualization{Type: "line"}
+	snapshot.Groups[0].Items[0].Source.ValueType = core.StatusValueNumber
 	snapshot.Groups[0].Items[0].Unit = "ms"
 	snapshot.Groups[0].Items[0].SampleCount = 100
 	snapshot.Groups[0].Items[0].Sampled = true
@@ -38,7 +39,7 @@ func TestPublicStatusBoardSnapshotDoesNotExposeMonitorConfiguration(t *testing.T
 	}
 	data, err := json.Marshal(response)
 	publicItem := response.Groups[0].Items[0]
-	if publicItem.Visualization.Type != "line" || publicItem.Unit != "ms" || publicItem.SampleCount != 100 || !publicItem.Sampled {
+	if publicItem.Visualization.Type != "line" || publicItem.ValueType != core.StatusValueNumber || publicItem.Unit != "ms" || publicItem.SampleCount != 100 || !publicItem.Sampled {
 		t.Fatal(publicItem)
 	}
 	if err != nil {

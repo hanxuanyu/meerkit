@@ -2146,7 +2146,39 @@ button.collapsible-text-heading:focus-visible { outline: 0; box-shadow: 0 0 0 3p
 .status-stat-value strong { overflow-wrap: anywhere; font-size: clamp(24px, 4vw, 36px); line-height: 1.2; font-weight: 650; font-variant-numeric: tabular-nums; }
 .status-stat-value span, .status-stat-value small { color: var(--muted); }
 .status-stat-value small { width: 100%; font-size: 11px; }
+.status-overlay-panel { min-width: 0; margin: 0 0 20px; padding: 18px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel); }
+.status-overlay-header, .status-overlay-header > div { display: flex; align-items: center; gap: 12px; }
+.status-overlay-header { justify-content: space-between; margin-bottom: 16px; }
+.status-overlay-header strong { display: block; font-size: 13px; font-weight: 600; }
+.status-overlay-header small { display: block; margin-top: 4px; color: var(--muted); font-size: 11px; line-height: 1.6; }
+.status-overlay-header > span { flex: none; color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.status-overlay-icon { display: grid; flex: none; width: 34px; height: 34px; place-items: center; border-radius: 8px; background: var(--panel-subtle); color: var(--primary); }
+.status-overlay-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.status-overlay-controls > .select-trigger { width: 210px; height: 32px; font-size: 11px; }
+.status-overlay-controls > .select-trigger:first-of-type { flex: 1; min-width: 180px; max-width: 380px; }
+.status-overlay-series { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 8px; margin: 14px 0 12px; }
+.status-overlay-series-row { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 10px; border: 1px solid var(--border); border-radius: 7px; }
+.status-overlay-dot { width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--overlay-color); }
+.status-overlay-series-row > strong { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; font-weight: 500; }
+.status-overlay-series-row small { display: block; overflow: hidden; text-overflow: ellipsis; margin-top: 3px; color: var(--muted); font-size: 10px; font-weight: 400; }
+.status-overlay-series-row > .select-trigger { width: 74px; height: 28px; padding: 0 7px; flex: none; font-size: 10px; }
+.status-overlay-series-row > .button { width: 24px; height: 28px; padding: 0; flex: none; color: var(--muted); }
+.status-overlay-hint, .status-overlay-footnote { display: block; margin: 10px 0 0; color: var(--muted); font-size: 11px; line-height: 1.8; }
+.status-overlay-hint > .button { margin-left: 6px; }
+.status-overlay-footnote { padding-top: 10px; border-top: 1px solid var(--border); }
+.status-overlay-warning { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 12px; padding: 12px; border: 1px solid var(--border); border-radius: 6px; background: var(--panel-subtle); font-size: 12px; line-height: 1.6; }
+.status-overlay-empty { display: grid; min-height: 80px; align-content: center; padding: 20px 10px; color: var(--muted); font-size: 12px; line-height: 1.8; text-align: center; }
+.status-overlay-panel .status-history-chart { height: 350px; }
 @media (max-width: 640px) {
+  .status-overlay-panel { padding: 12px; }
+  .status-overlay-header { align-items: flex-start; gap: 8px; }
+  .status-overlay-header > div { align-items: flex-start; gap: 8px; }
+  .status-overlay-icon { width: 28px; height: 28px; }
+  .status-overlay-header small { font-size: 10px; }
+  .status-overlay-controls > .select-trigger:first-of-type { max-width: none; min-width: 0; width: calc(100% - 100px); }
+  .status-overlay-controls > .select-trigger { flex: 1; width: auto; }
+  .status-overlay-series { grid-template-columns: minmax(0, 1fr); }
+  .status-overlay-panel .status-history-chart { height: 300px; }
   .status-history-chart { height: clamp(190px, 58vw, 250px); }
   .status-item-list { grid-template-columns: minmax(0, 1fr); }
   .status-item-row, .status-item-row.has-chart { grid-column: 1; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "identity current" "bars bars" "actions actions"; gap: 7px 8px; padding: 11px; }

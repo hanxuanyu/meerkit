@@ -1,7 +1,7 @@
 import { use, init } from "echarts/core";
 import { LineChart, BarChart, ScatterChart } from "echarts/charts";
-import { GridComponent, TooltipComponent, DataZoomComponent, AriaComponent } from "echarts/components";
+import { GridComponent, TooltipComponent, DataZoomComponent, LegendComponent, AriaComponent } from "echarts/components";
 import { CanvasRenderer } from "echarts/renderers";
 
-use([LineChart, BarChart, ScatterChart, GridComponent, TooltipComponent, DataZoomComponent, AriaComponent, CanvasRenderer]);
+use([LineChart, BarChart, ScatterChart, GridComponent, TooltipComponent, DataZoomComponent, LegendComponent, AriaComponent, CanvasRenderer]);
 export { init };

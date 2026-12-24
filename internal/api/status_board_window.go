@@ -42,7 +42,11 @@ func parseStatusBoardWindow(query url.Values, now time.Time) (*core.StatusBoardW
 		if query.Get("from") != "" || query.Get("to") != "" {
 			return nil, errors.New("预设时间范围不能同时指定起止时间")
 		}
-		durations := map[string]time.Duration{"1h": time.Hour, "6h": 6 * time.Hour, "24h": 24 * time.Hour, "7d": 7 * 24 * time.Hour, "30d": 30 * 24 * time.Hour, "90d": 90 * 24 * time.Hour}
+		durations := map[string]time.Duration{
+			"1h": time.Hour, "6h": 6 * time.Hour, "12h": 12 * time.Hour,
+			"24h": 24 * time.Hour, "3d": 3 * 24 * time.Hour, "7d": 7 * 24 * time.Hour,
+			"14d": 14 * 24 * time.Hour, "30d": 30 * 24 * time.Hour, "90d": 90 * 24 * time.Hour,
+		}
 		duration, ok := durations[rangeName]
 		if !ok {
 			return nil, errors.New("不支持的时间范围")

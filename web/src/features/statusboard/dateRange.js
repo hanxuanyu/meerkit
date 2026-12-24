@@ -25,7 +25,7 @@ export function resolveDateRange({ days, fromTime, toTime }, now = Date.now()) {
 }
 
 export function formatRangeDate(value) {
-  return value ? new Date(value).toLocaleDateString("zh-CN", { year: "numeric", month: "2-digit", day: "2-digit" }) : "未选择";
+  return value ? new Date(value).toLocaleDateString("zh-CN", { year: "numeric", month: "2-digit", day: "2-digit", weekday: "short" }) : "未选择";
 }
 
 export function formatRange(value) {

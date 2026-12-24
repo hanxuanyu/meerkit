@@ -61,6 +61,7 @@ type publicStatusBoardItem struct {
 	Name             string                   `json:"name"`
 	Enabled          bool                     `json:"enabled"`
 	SourceLabel      string                   `json:"source_label"`
+	ValueType        string                   `json:"value_type,omitempty"`
 	Samples          []core.StatusSample      `json:"samples"`
 	Current          *core.StatusSample       `json:"current,omitempty"`
 	ActiveTrendRules int                      `json:"active_trend_rules"`
@@ -331,7 +332,7 @@ func filterPublicStatusBoardSnapshot(snapshot core.StatusBoardSnapshot, share co
 					activeRules++
 				}
 			}
-			publicGroup.Items = append(publicGroup.Items, publicStatusBoardItem{ID: item.ID, Name: item.Name, Enabled: item.Enabled, SourceLabel: item.SourceLabel, Samples: item.Samples, Current: item.Current, ActiveTrendRules: activeRules, Visualization: item.Visualization, Unit: item.Unit, SampleCount: item.SampleCount, Sampled: item.Sampled, SortOrder: item.SortOrder, GridWidth: item.GridWidth})
+			publicGroup.Items = append(publicGroup.Items, publicStatusBoardItem{ID: item.ID, Name: item.Name, Enabled: item.Enabled, SourceLabel: item.SourceLabel, ValueType: item.Source.ValueType, Samples: item.Samples, Current: item.Current, ActiveTrendRules: activeRules, Visualization: item.Visualization, Unit: item.Unit, SampleCount: item.SampleCount, Sampled: item.Sampled, SortOrder: item.SortOrder, GridWidth: item.GridWidth})
 		}
 		if len(publicGroup.Items) > 0 {
 			response.Groups = append(response.Groups, publicGroup)
