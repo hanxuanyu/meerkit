@@ -33,6 +33,8 @@ Open `http://127.0.0.1:5173`. The frontend development server proxies API and We
 
 In development, Vite handles frontend hot updates while Air rebuilds and restarts the backend after Go source changes.
 
+`make dev`, `make dev-backend`, and `make dev-frontend` clear common HTTP, HTTPS, ALL_PROXY, and npm proxy environment variables for development processes and set `NO_PROXY=*`. The backend readiness probe also explicitly bypasses proxies. System proxy settings remain unchanged, and `make deps` is unaffected. TUN or transparent proxy tools may still require a direct-routing rule for local addresses.
+
 To run only the host with its embedded production UI:
 
 ```bash

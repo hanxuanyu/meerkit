@@ -30,6 +30,7 @@ type Config struct {
 	AgentID        string `json:"agent_id,omitempty"`
 	TimeoutSeconds int    `json:"timeout_seconds,omitempty"`
 	CaptureMode    string `json:"capture_mode,omitempty"`
+	VerifyLogin    bool   `json:"verify_login"`
 }
 
 type Module struct {
@@ -42,7 +43,7 @@ func New(browser sdk.BrowserClient) *Module {
 }
 
 func decodeConfig(raw json.RawMessage) (Config, error) {
-	config := Config{TimeoutSeconds: 60, CaptureMode: "background_tab"}
+	config := Config{TimeoutSeconds: 60, CaptureMode: "background_tab", VerifyLogin: true}
 	if len(raw) > 4096 || len(bytes.TrimSpace(raw)) == 0 || bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
 		return config, errors.New("配置必须为非空 JSON 对象，大小不超过 4096 字节")
 	}
@@ -256,8 +257,9 @@ type pendingError struct{ reason string }
 
 func (e *pendingError) Error() string { return e.reason }
 
-func (m *Module) readSnapshot(ctx context.Context, target sdk.BrowserTarget) (snapshot, error) {
-	response, err := m.action(ctx, target, "snapshot", "runtime.evaluate", map[string]any{"expression": snapshotExpression})
+func (m *Module) readSnapshot(ctx context.Context, target sdk.BrowserTarget, verifyLogin bool) (snapshot, error) {
+	expression := fmt.Sprintf("(%s)(%t)", strings.TrimSpace(snapshotExpression), verifyLogin)
+	response, err := m.action(ctx, target, "snapshot", "runtime.evaluate", map[string]any{"expression": expression})
 	if err != nil {
 		return snapshot{}, err
 	}
@@ -274,8 +276,7 @@ func (m *Module) readSnapshot(ctx context.Context, target sdk.BrowserTarget) (sn
 }
 
 func inspect(data snapshot, config Config) (map[string]any, error) {
-	// A visible login prompt always wins over apparently available public counts.
-	if data.AuthState == "logged_out" {
+	if config.VerifyLogin && data.AuthState == "logged_out" {
 		return nil, failure("login_required", "抖音未登录或登录已失效，请在所选浏览器手动登录")
 	}
 	if data.Blocked {
@@ -288,7 +289,7 @@ func inspect(data snapshot, config Config) (map[string]any, error) {
 	if err != nil || u.Scheme != "https" || u.Host != "www.douyin.com" || u.User != nil || strings.TrimSuffix(u.Path, "/") != "/user/"+config.SecUserID {
 		return nil, failure("identity_mismatch", "页面地址与配置的抖音主页不匹配")
 	}
-	if data.AuthState != "logged_in" {
+	if config.VerifyLogin && data.AuthState != "logged_in" {
 		return nil, &pendingError{"无法确认当前浏览器已登录抖音"}
 	}
 	if data.ProfileMatches != 1 || strings.TrimSpace(data.Nickname) == "" {
@@ -319,14 +320,14 @@ func (m *Module) poll(ctx context.Context, target sdk.BrowserTarget, config Conf
 	lastAuth := "unknown"
 	timedOut := func() error {
 		code := "data_not_ready"
-		if lastAuth != "logged_in" {
+		if config.VerifyLogin && lastAuth != "logged_in" {
 			code = "login_state_unknown"
 		}
 		return &executionError{code: code, err: fmt.Errorf("%s: %w", lastReason, ctx.Err())}
 	}
 	ready := false
 	for {
-		data, err := m.readSnapshot(ctx, target)
+		data, err := m.readSnapshot(ctx, target, config.VerifyLogin)
 		if err != nil {
 			if ctx.Err() != nil {
 				return nil, timedOut()

@@ -27,7 +27,7 @@ func (m *Module) Descriptor() sdk.ModuleDescriptor {
 	}
 	return sdk.ModuleDescriptor{
 		Type: ModuleType, Version: "1", ConfigVersion: "1", ResultSchemaVersion: "1",
-		Name: "抖音账号数据", Description: "通过已登录浏览器读取粉丝、作品、获赞和关注计数，缩略计数保留原文与约数标记。未登录或数据未就绪时失败。",
+		Name: "抖音账号数据", Description: "通过浏览器读取粉丝、作品、获赞和关注计数，缩略计数保留原文与约数标记。可关闭登录状态验证以采集公开数据。",
 		ListSummary: &sdk.ModuleListSummaryDescriptor{Fields: []string{"sec_user_id"}, Separator: " · "},
 		ConfigSchema: map[string]any{
 			"type": "object", "additionalProperties": false, "required": []string{"sec_user_id"},
@@ -36,13 +36,15 @@ func (m *Module) Descriptor() sdk.ModuleDescriptor {
 				"agent_id":        map[string]any{"type": "string", "maxLength": 256},
 				"timeout_seconds": map[string]any{"type": "integer", "default": 60, "minimum": 5, "maximum": 180},
 				"capture_mode":    map[string]any{"type": "string", "default": "background_tab", "enum": []string{"background_tab", "popup"}},
+				"verify_login":    map[string]any{"type": "boolean", "default": true},
 			},
 		},
 		Parameters: []sdk.ParameterDescriptor{
 			{Key: "sec_user_id", Label: "抖音主页标识", Type: sdk.ParameterString, Required: true, Order: 10, FullWidth: true, Placeholder: "MS4wLjAB…", Description: "复制主页 URL 中 /user/ 后的完整标识，不包含问号后的参数。请勿填写显示抖音号、完整 URL 或 self。"},
-			{Key: "agent_id", Label: "浏览器节点 ID", Type: sdk.ParameterString, Order: 20, Description: "可选。填写已手动登录抖音的浏览器节点 ID，留空由宿主选择在线节点。"},
+			{Key: "agent_id", Label: "浏览器节点 ID", Type: sdk.ParameterString, Order: 20, Description: "可选。填写浏览器节点 ID，留空由宿主选择在线节点。开启登录验证时需先在浏览器中手动登录抖音。"},
 			{Key: "timeout_seconds", Label: "采集超时", Type: sdk.ParameterInteger, Default: 60, Minimum: sdk.Float64(5), Maximum: sdk.Float64(180), Unit: "秒", Order: 30},
-			{Key: "capture_mode", Label: "采集方式", Type: sdk.ParameterList, Default: "background_tab", Options: []sdk.ParameterOption{{Value: "background_tab", Label: "后台标签页"}, {Value: "popup", Label: "独立弹窗"}}, Order: 40, Description: "后台标签页保持当前页面不变。独立弹窗便于查看采集过程，结束后自动关闭。未登录时本次任务失败。"},
+			{Key: "capture_mode", Label: "采集方式", Type: sdk.ParameterList, Default: "background_tab", Options: []sdk.ParameterOption{{Value: "background_tab", Label: "后台标签页"}, {Value: "popup", Label: "独立弹窗"}}, Order: 40, Description: "后台标签页保持当前页面不变。独立弹窗便于查看采集过程，结束后自动关闭。"},
+			{Key: "verify_login", Label: "验证登录状态", Type: sdk.ParameterBoolean, Default: true, Order: 50, Description: "默认开启。关闭后不检查登录弹窗、登录入口或登录头像，仅采集页面可见的公开数据。仍检查验证码、账号身份和数据完整性。"},
 		},
 		Fields: legacy, ResultSchema: metrics.Schema(fields),
 		ResultSets: []sdk.ResultSetDescriptor{{Key: "profile", Label: "账号数据", Fields: fields}},

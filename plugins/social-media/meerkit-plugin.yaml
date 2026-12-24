@@ -2,9 +2,9 @@
 schema_version: 1
 id: meerkit.social-media
 name: Social Media Monitor
-version: 0.2.0
+version: 0.3.0
 vendor: Meerkit
-desp: 通过已登录的浏览器按平台采集粉丝数、作品总数和累计获赞，保留缩略数值的展示精度。
+desp: 通过浏览器按平台采集粉丝数、作品总数和累计获赞，可选验证登录状态，保留缩略数值的展示精度。
 url: https://github.com/hanxuanyu/meerkit
 protocol:
   min: 1

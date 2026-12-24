@@ -70,8 +70,17 @@ func TestConfig(t *testing.T) {
 		}
 	}
 	config, _ := decodeConfig(json.RawMessage(`{"sec_user_id":"id"}`))
-	if config.TimeoutSeconds != 60 {
+	if config.TimeoutSeconds != 60 || !config.VerifyLogin {
 		t.Fatal(config)
+	}
+	config, err := decodeConfig(json.RawMessage(`{"sec_user_id":"id","verify_login":false}`))
+	if err != nil || config.VerifyLogin {
+		t.Fatalf("disabled login verification: %+v %v", config, err)
+	}
+	for _, value := range []string{`null`, `"false"`, `0`} {
+		if _, err := decodeConfig(json.RawMessage(`{"sec_user_id":"id","verify_login":` + value + `}`)); err == nil {
+			t.Errorf("accepted verify_login=%s", value)
+		}
 	}
 	if _, err := sdk.NewProvider(New(nil)).ListModules(); err != nil {
 		t.Fatal(err)
@@ -182,6 +191,54 @@ func TestExecuteLifecycle(t *testing.T) {
 	}
 }
 
+func TestExecuteWithoutLoginVerification(t *testing.T) {
+	for _, tc := range []struct {
+		name, code string
+		mutate     func(*snapshot)
+	}{
+		{"logged out", "", func(s *snapshot) { s.AuthState = "logged_out" }},
+		{"unknown login", "", func(s *snapshot) { s.AuthState = "unknown" }},
+		{"unchecked login", "", func(s *snapshot) { s.AuthState = "unchecked" }},
+		{"captcha", "page_blocked", func(s *snapshot) { s.AuthState = "logged_out"; s.Blocked = true }},
+		{"wrong account", "identity_mismatch", func(s *snapshot) { s.AuthState = "logged_out"; s.URL = profileURL("other") }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			browser := newFake()
+			tc.mutate(&browser.samples[0])
+			observation, err := New(browser).Execute(context.Background(), json.RawMessage(`{"sec_user_id":"MS4w_test-id","agent_id":"agent","verify_login":false}`))
+			if err != nil || observation.ErrorCode != tc.code || observation.Success != (tc.code == "") {
+				t.Fatalf("observation=%+v err=%v", observation, err)
+			}
+			if observation.Success && (browser.reads != 2 || observation.Result["followers_count"] != int64(12000)) {
+				t.Fatalf("invalid public observation: %+v reads=%d", observation, browser.reads)
+			}
+			for _, req := range browser.requests {
+				if req.Action.Type == "runtime.evaluate" && !strings.HasSuffix(req.Action.Params["expression"].(string), ")(false)") {
+					t.Fatal("login verification was not disabled in the DOM snapshot")
+				}
+			}
+			if browser.requests[len(browser.requests)-1].Action.Type != "tab.close" {
+				t.Fatal("owned tab was not closed")
+			}
+		})
+	}
+}
+
+func TestPublicCollectionStillRequiresCompleteData(t *testing.T) {
+	browser := newFake()
+	browser.samples[0].AuthState = "logged_out"
+	delete(browser.samples[0].Metrics, "followers")
+	m := New(browser)
+	m.pollInterval = time.Millisecond
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Millisecond)
+	defer cancel()
+	_, err := m.poll(ctx, sdk.BrowserTarget{}, Config{SecUserID: "MS4w_test-id", VerifyLogin: false})
+	var typed *executionError
+	if !errors.As(err, &typed) || typed.code != "data_not_ready" {
+		t.Fatalf("expected incomplete public counts to fail with data_not_ready: %v", err)
+	}
+}
+
 func TestExecuteFailures(t *testing.T) {
 	for _, tc := range []struct {
 		name, code string
@@ -262,7 +319,7 @@ func TestPollTimeout(t *testing.T) {
 		m := New(b)
 		m.pollInterval = time.Millisecond
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Millisecond)
-		_, err := m.poll(ctx, sdk.BrowserTarget{}, Config{SecUserID: "MS4w_test-id"})
+		_, err := m.poll(ctx, sdk.BrowserTarget{}, Config{SecUserID: "MS4w_test-id", VerifyLogin: true})
 		cancel()
 		var typed *executionError
 		want := "data_not_ready"

@@ -33,6 +33,8 @@ make dev
 
 开发模式下，Vite 负责前端热更新，Air 会在 Go 源码变化后自动重新编译并重启后端。
 
+`make dev`、`make dev-backend` 和 `make dev-frontend` 会为开发进程清空常见 HTTP、HTTPS、ALL_PROXY 与 npm 代理环境变量，并设置 `NO_PROXY=*`。后端就绪探测也显式绕过代理。系统代理配置保持不变，`make deps` 不受影响。代理工具的 TUN 或透明代理模式仍需在工具中设置本地地址直连。
+
 也可以只运行嵌入式生产界面：
 
 ```bash

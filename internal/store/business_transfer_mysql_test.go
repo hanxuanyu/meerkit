@@ -44,17 +44,27 @@ func TestBusinessBackupMySQLRoundTrip(t *testing.T) {
 		}
 	}()
 	config.DBName = schema
+	config.ClientFoundRows = false
 	target, err := Open(ctx, Options{Type: DatabaseMySQL, DSN: config.FormatDSN(), AutoMigrate: true})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer target.Close()
+	if err := target.CreateAPIToken(ctx, APIToken{ID: "mysql-before-import", Name: "Before import", Type: "api", TokenHash: "mysql-before-hash", CreatedAt: time.Now().UTC()}); err != nil {
+		t.Fatalf("API token schema missing from fresh MySQL initialization: %v", err)
+	}
 	source, err := OpenStore(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer source.Close()
 	exerciseBusinessBackup(t, source, target)
+	if _, err := target.GetAPIToken(ctx, "mysql-before-import"); err != nil {
+		t.Fatal("MySQL restore lost an instance API token", err)
+	}
+	if err := target.CreateAPIToken(ctx, APIToken{ID: "mysql-after-import", Name: "After import", Type: "api", TokenHash: "mysql-after-hash", CreatedAt: time.Now().UTC()}); err != nil {
+		t.Fatal("MySQL API token creation failed after restore", err)
+	}
 	// Verify the reverse direction against a separate, initialized SQLite store.
 	snapshot, err := target.ExportBusinessData(ctx)
 	if err != nil {
@@ -74,4 +84,7 @@ func TestBusinessBackupMySQLRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertSameBusinessSnapshot(t, snapshot, restored)
+	// Exercise a repeated, unchanged status state using MySQL's default
+	// changed-row reporting, along with missing-item transaction rollback.
+	exerciseStatusBoardItemAndNotificationEventPersistence(t, target)
 }

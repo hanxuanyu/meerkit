@@ -11,15 +11,18 @@ The Douyin module collects follower, work, cumulative like, and following counts
 | Field | Description |
 | --- | --- |
 | `sec_user_id` | Required complete identifier after `/user/` in the profile URL, excluding query parameters |
-| `agent_id` | Optional browser agent ID. Select an agent already logged into Douyin |
+| `agent_id` | Optional browser agent ID. Select an agent logged into Douyin when login verification is enabled |
 | `capture_mode` | Optional since 0.2.0. Choose `background_tab` (default) or `popup` |
+| `verify_login` | Optional since 0.3.0, default `true`. Set to `false` to skip login panels, login buttons, and avatar checks when collecting public data |
 | `timeout_seconds` | Optional total collection timeout, default 60 seconds, range 5–180 |
 
 The module constructs `https://www.douyin.com/user/{sec_user_id}`. The displayed Douyin handle is a separate identifier. Full URLs and `self` are rejected.
 
 The background tab stays visible in the tab strip without requesting focus. A separate 1180 × 900 popup may take focus. Both use the selected browser’s login state. Fully hidden windows are unsupported. After success, failure or cancellation, cleanup has five seconds to close the created tab or entire popup. Keep unrelated tabs outside that popup. Disconnects may leave the temporary page open.
 
-A visible login prompt fails the observation immediately. Unknown login state or incomplete counts are polled until the deadline. Captcha prompts, unexpected profile URLs, and malformed browser responses also fail collection. Failures return `success=false`, an error code, and an empty profile result.
+With the default `verify_login: true`, a visible login prompt fails the observation immediately, and unknown login state is polled until the deadline. Existing configurations retain this behavior. Disable “验证登录状态” in the configuration form or set `"verify_login": false` to collect public data without checking login state.
+
+Both modes require complete, visible profile data and counts. Disabling login verification leaves the login prompt untouched and continues to detect captcha prompts. If a prompt prevents the data from being read, collection still fails. Incomplete counts are polled until the deadline. Captcha prompts, unexpected profile URLs, and malformed browser responses also fail collection. Failures return `success=false`, an error code, and an empty profile result.
 
 ## Results and precision
 
@@ -43,4 +46,4 @@ go run ./cmd/pluginpack --plugin plugins/social-media --output dist/plugins --ta
 
 The plugin is included in `go.work` and discovered by the development host at startup. Release hosts require importing and enabling a packaged plugin through the normal trust workflow.
 
-The optional `TestLiveMCP` runs the production module against a real connected browser through Streamable HTTP MCP. Set `MEERKIT_TEST_MCP_URL` and `MEERKIT_TEST_DOUYIN_SEC_USER_ID`, plus `MEERKIT_TEST_MCP_TOKEN` when authentication is enabled. `MEERKIT_TEST_BROWSER_AGENT_ID` optionally selects a browser. Set `MEERKIT_TEST_CAPTURE_MODE=popup` to test popup collection. Then run `go test -v ./plugins/social-media/platforms/douyin -run '^TestLiveMCP$'`. It is skipped by default. Tokens are test credentials and are excluded from monitor configuration.
+The optional `TestLiveMCP` runs the production module against a real connected browser through Streamable HTTP MCP. Set `MEERKIT_TEST_MCP_URL` and `MEERKIT_TEST_DOUYIN_SEC_USER_ID`, plus `MEERKIT_TEST_MCP_TOKEN` when authentication is enabled. `MEERKIT_TEST_BROWSER_AGENT_ID` optionally selects a browser. Set `MEERKIT_TEST_CAPTURE_MODE=popup` to test popup collection and `MEERKIT_TEST_VERIFY_LOGIN=false` to disable login checks. Then run `go test -v ./plugins/social-media/platforms/douyin -run '^TestLiveMCP$'`. It is skipped by default. Tokens are test credentials and are excluded from monitor configuration.

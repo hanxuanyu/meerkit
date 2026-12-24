@@ -73,6 +73,20 @@ prepare-frontend-assets:
 		$(NPM) --prefix "$(WEB_DIR)" run build; \
 	fi
 
+# Keep development processes and their prerequisites independent of shell proxies.
+# Target-specific exports also reach the recursive make calls and Air restarts.
+dev dev-backend dev-frontend: export HTTP_PROXY :=
+dev dev-backend dev-frontend: export HTTPS_PROXY :=
+dev dev-backend dev-frontend: export ALL_PROXY :=
+dev dev-backend dev-frontend: export http_proxy :=
+dev dev-backend dev-frontend: export https_proxy :=
+dev dev-backend dev-frontend: export all_proxy :=
+dev dev-backend dev-frontend: export NO_PROXY := *
+dev dev-backend dev-frontend: export no_proxy := *
+dev dev-backend dev-frontend: export npm_config_proxy :=
+dev dev-backend dev-frontend: export npm_config_https_proxy :=
+dev dev-backend dev-frontend: export NODE_USE_ENV_PROXY := 0
+
 dev: prepare-frontend-assets
 	@set -eu; \
 	backend_pid=''; \
@@ -95,7 +109,7 @@ dev: prepare-frontend-assets
 	$(MAKE) --no-print-directory dev-backend & backend_pid=$$!; \
 	echo "Waiting for backend readiness at $(DEV_BACKEND_READY_URL)..."; \
 	elapsed=0; \
-	until $(CURL) --fail --silent --max-time 1 "$(DEV_BACKEND_READY_URL)" >/dev/null 2>&1; do \
+	until $(CURL) --noproxy '*' --fail --silent --max-time 1 "$(DEV_BACKEND_READY_URL)" >/dev/null 2>&1; do \
 		if ! kill -0 "$$backend_pid" 2>/dev/null; then \
 			status=0; \
 			wait "$$backend_pid" || status=$$?; \

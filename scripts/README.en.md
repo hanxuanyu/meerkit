@@ -52,7 +52,10 @@ README.md
 README.en.md
 LICENSE
 config.example.yaml
+BUILD_INFO.txt
 ```
+
+Archives and their top-level directories use the stable name `meerkit-<os>-<arch>`, such as `meerkit-linux-amd64.tar.gz` and `meerkit-windows-amd64.zip`. Versions and Git hashes are omitted from names. Rebuilding a target replaces its previous archive. `BUILD_INFO.txt` records `version`, the full `git_commit`, and `target`, using `unknown` when the Git commit is unavailable. `MEERKIT_VERSION` (or PowerShell's `-Version`) still sets the host version and the version recorded inside the archive.
 
 Windows produces `.zip` archives and `.exe` files; other targets produce `.tar.gz`. All Go builds use `CGO_ENABLED=0` and `-trimpath`. Official plugins in a complete release share the same signing key.
 

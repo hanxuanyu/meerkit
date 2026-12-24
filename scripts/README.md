@@ -52,7 +52,10 @@ README.md
 README.en.md
 LICENSE
 config.example.yaml
+BUILD_INFO.txt
 ```
+
+压缩包及包内顶层目录使用稳定的 `meerkit-<系统>-<架构>` 名称，例如 `meerkit-linux-amd64.tar.gz` 和 `meerkit-windows-amd64.zip`。版本号和 Git hash 不参与命名，同一目标重复打包会覆盖原压缩包。`BUILD_INFO.txt` 记录 `version`、完整的 `git_commit` 和 `target`，无法获取 Git commit 时记录 `unknown`。`MEERKIT_VERSION`（或 PowerShell 的 `-Version`）仍用于宿主版本和包内版本信息。
 
 Windows 输出 `.zip` 和 `.exe`；其他平台输出 `.tar.gz`。所有 Go 构建使用 `CGO_ENABLED=0` 与 `-trimpath`。完整包中的官方插件共享同一签名密钥。
 

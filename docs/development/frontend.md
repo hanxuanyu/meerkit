@@ -4,6 +4,10 @@
 
 ## 启动与构建
 
+推荐使用 `make dev`，它会等待后端 `/readyz` 就绪后再启动 Vite。该命令以及 `make dev-backend`、`make dev-frontend` 会清空开发进程的常见代理环境变量，并设置 `NO_PROXY=*`，就绪探测还会显式绕过代理。设置同样作用于 Air 重启的后端、插件子进程及开发命令的构建依赖，因此这些进程的外部 HTTP 请求也会尝试直连。`GOPROXY` 保持不变。浏览器自身代理与代理工具的 TUN、透明代理规则需要在对应工具中设置本地地址直连。
+
+单独使用 npm 时会沿用当前终端环境。
+
 ```bash
 npm --prefix web ci
 npm --prefix web run dev

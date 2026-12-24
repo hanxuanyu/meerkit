@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -130,19 +131,48 @@ func (s *Store) CommitMonitorExecution(ctx context.Context, record core.MonitorR
 	if err != nil {
 		return err
 	}
-	if affected, _ := monitorResult.RowsAffected(); affected != 1 {
-		return fmt.Errorf("monitor %s was not updated", monitorID)
+	if err := s.requireUpdatedRow(ctx, tx, monitorResult, "monitors", monitorID); err != nil {
+		return err
 	}
 	for id, state := range itemStates {
 		itemResult, updateErr := tx.ExecContext(ctx, `UPDATE status_board_items SET runtime_state_json=? WHERE id=?`, jsonString(state), id)
 		if updateErr != nil {
 			return updateErr
 		}
-		if affected, _ := itemResult.RowsAffected(); affected != 1 {
-			return fmt.Errorf("status board item %s was not updated", id)
+		if err := s.requireUpdatedRow(ctx, tx, itemResult, "status_board_items", id); err != nil {
+			return err
 		}
 	}
 	return tx.Commit()
+}
+
+func (s *Store) requireUpdatedRow(ctx context.Context, tx *sql.Tx, result sql.Result, table, id string) error {
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if affected == 1 {
+		return nil
+	}
+	// MySQL reports changed rows by default. An unchanged state is a successful
+	// update when the row still exists. Keep detecting deleted rows for rollback.
+	if affected == 0 {
+		// Locking reads use the current MySQL row, even when a previous read
+		// established a repeatable-read snapshot before a concurrent deletion.
+		query := "SELECT 1 FROM " + table + " WHERE id=?"
+		if s.databaseType == DatabaseMySQL {
+			query += " FOR UPDATE"
+		}
+		var exists int
+		err := tx.QueryRowContext(ctx, query, id).Scan(&exists)
+		if err == nil {
+			return nil
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+	}
+	return fmt.Errorf("%s row %s was not updated", table, id)
 }
 
 func addRecordTx(ctx context.Context, tx *sql.Tx, record core.MonitorRecord) error {

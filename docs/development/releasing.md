@@ -53,10 +53,12 @@ make package \
 2. 为目标平台构建带版本的宿主。
 3. 构建独立 `meerkit-plugincheck`。
 4. 使用相同密钥打包全部官方插件。
-5. 加入 README、`config.example.yaml` 和根 `LICENSE`。
+5. 加入 README、`config.example.yaml`、根 `LICENSE` 和记录版本、完整 Git commit、目标平台的 `BUILD_INFO.txt`。
 6. 生成平台压缩包。
 
 `make package`、`make package-release` 和 `make release` 默认构建 macOS（`darwin`）、Linux、Windows 的 `amd64` 和 `arm64` 共六个目标，制品默认放在 `dist/releases`。Windows 输出 `.zip`，其他平台输出 `.tar.gz`。可通过 `TARGETS=linux/amd64,linux/arm64` 指定目标，通过 `RELEASE_OUTPUT` 更改输出目录。`make package-plugins` 和 `make package-plugin` 也默认使用这六个目标，可用同一个 `TARGETS` 参数覆盖。直接调用脚本时默认仍为当前平台。
+
+完整发布包及包内顶层目录固定使用 `meerkit-<系统>-<架构>`，例如 `meerkit-linux-amd64.tar.gz`、`meerkit-windows-arm64.zip`。重复构建同一目标会覆盖原压缩包，版本号与 Git hash 保存在包内 `BUILD_INFO.txt`，宿主仍注入 `VERSION` 指定的版本。无法获取 Git commit 时，`git_commit` 为 `unknown`。
 
 `SIGN_KEY` 与 `KEY_ID` 必须同时出现；同时省略会生成未签名插件。
 

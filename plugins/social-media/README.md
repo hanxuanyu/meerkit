@@ -15,8 +15,9 @@
 ```json
 {
   "sec_user_id": "MS4wLjAB…完整主页标识…",
-  "agent_id": "已登录浏览器的节点 ID",
+  "agent_id": "浏览器节点 ID",
   "capture_mode": "background_tab",
+  "verify_login": true,
   "timeout_seconds": 60
 }
 ```
@@ -24,8 +25,9 @@
 | 参数 | 必填 | 说明 |
 | --- | --- | --- |
 | `sec_user_id` | 是 | 主页 URL 中 `/user/` 后的完整标识，去掉查询参数。示例中的省略号需要替换为真实标识 |
-| `agent_id` | 否 | 浏览器节点 ID，留空由宿主选择在线节点。多浏览器场景建议明确指定已登录节点 |
+| `agent_id` | 否 | 浏览器节点 ID，留空由宿主选择在线节点。多浏览器场景建议明确指定节点，开启登录验证时需先手动登录 |
 | `capture_mode` | 否 | 自 0.2.0 起，可选默认的后台标签页 `background_tab` 或独立弹窗 `popup` |
+| `verify_login` | 否 | 自 0.3.0 起支持，默认 `true`。设置为 `false` 后不检查登录弹窗、顶部登录入口和登录头像，可采集未登录时展示的公开数据 |
 | `timeout_seconds` | 否 | 包含浏览器查询、导航和渲染等待的总超时，默认 60 秒，范围 5–180 秒 |
 
 主页地址由 `https://www.douyin.com/user/` 和 `sec_user_id` 拼接。显示的抖音号与此标识不同，不能互相替代。配置不接受完整 URL、`self` 或查询参数。
@@ -34,13 +36,15 @@
 
 1. 查询目标浏览器，按配置创建后台临时标签页或独立弹窗。后台标签页不主动切换焦点，标签栏仍可见。弹窗初始尺寸为 1180 × 900，打开时可能获得焦点。
 2. 打开指定博主的精简主页地址。
-3. 检查可见登录弹窗、顶部登录入口以及当前登录者头像链接。
-4. 在超时内轮询唯一且可见的资料和统计节点，等待所有计数为有效数字，再次确认登录和账号身份。
+3. 根据 `verify_login` 决定是否检查可见登录弹窗、顶部登录入口以及当前登录者头像链接。
+4. 在超时内轮询唯一且可见的资料和统计节点，等待所有计数为有效数字，再次确认账号身份，并按配置验证登录。
 5. 返回同一次成功快照中的全部字段，在结束后尝试关闭本次新建的标签页或弹窗。
 
 两种方式都使用所选浏览器的登录状态，均不提供完全隐藏的窗口。成功、失败、取消后都会尝试清理新建目标。清理使用独立的 5 秒超时，浏览器断连时可能遗留临时页面。请勿把其他标签页移入采集弹窗，清理时会关闭整个弹窗。
 
-可见登录弹窗或顶部“登录”入口会使本次任务立即失败，即使公开页面已展示计数。登录状态无法确认或数值为空时继续等待，超时后失败。遇到验证码或风控提示同样失败，需要手动处理。失败以 `success=false` 和结构化错误码返回，不输出成功的零值，也不替换宿主保存的上一次成功记录。
+默认开启登录验证，可见登录弹窗或顶部“登录”入口会使本次任务立即失败，即使公开页面已展示计数。登录状态无法确认时继续等待，超时后失败。采集公开数据可关闭界面中的“验证登录状态”，或配置 `"verify_login": false`。旧配置省略此参数时继续验证登录。
+
+两种配置都要求资料和全部计数完整可见，数值为空时继续等待，超时后失败。关闭登录验证不会关闭弹窗或绕过验证码，若弹窗使数据无法读取仍会失败。遇到验证码或风控提示需要手动处理。失败以 `success=false` 和结构化错误码返回，不输出成功的零值，也不替换宿主保存的上一次成功记录。
 
 ### 结果
 
@@ -77,8 +81,8 @@
 | `browser_unavailable` | 浏览器桥接不可用、节点离线或节点不匹配 |
 | `browser_action_failed` | 导航、DOM 执行等浏览器操作失败 |
 | `invalid_browser_response` | 浏览器响应格式或新建窗口、标签页目标无效 |
-| `login_required` | 未登录或登录失效 |
-| `login_state_unknown` | 截止时间前无法确认登录状态 |
+| `login_required` | 开启登录验证时，未登录或登录失效 |
+| `login_state_unknown` | 开启登录验证时，截止时间前无法确认登录状态 |
 | `page_blocked` | 出现验证或风控提示 |
 | `identity_mismatch` | 最终页面地址与配置账号不一致 |
 | `data_not_ready` | 资料或计数在超时前未就绪，或 DOM 结构发生变化 |
@@ -99,6 +103,6 @@ go run ./cmd/pluginpack --plugin plugins/social-media --output dist/plugins --ta
 
 源码已加入 `go.work`。开发模式宿主在启动时按源码插件清单发现并构建此插件，正式版本需导入打包产物并按宿主信任流程启用。
 
-真实浏览器测试为显式启用，默认跳过。设置 `MEERKIT_TEST_MCP_URL` 和 `MEERKIT_TEST_DOUYIN_SEC_USER_ID` 后运行 `go test -v ./plugins/social-media/platforms/douyin -run '^TestLiveMCP$'`。启用鉴权时通过 `MEERKIT_TEST_MCP_TOKEN` 传入令牌，可用 `MEERKIT_TEST_BROWSER_AGENT_ID` 指定浏览器。设置 `MEERKIT_TEST_CAPTURE_MODE=popup` 可验证独立弹窗。测试会使用实际采集模块，通过 Streamable HTTP MCP 创建并清理临时页面，需要扩展在线且抖音已登录。令牌只用于本地调试，不属于监控配置。
+真实浏览器测试为显式启用，默认跳过。设置 `MEERKIT_TEST_MCP_URL` 和 `MEERKIT_TEST_DOUYIN_SEC_USER_ID` 后运行 `go test -v ./plugins/social-media/platforms/douyin -run '^TestLiveMCP$'`。启用鉴权时通过 `MEERKIT_TEST_MCP_TOKEN` 传入令牌，可用 `MEERKIT_TEST_BROWSER_AGENT_ID` 指定浏览器。设置 `MEERKIT_TEST_CAPTURE_MODE=popup` 可验证独立弹窗，设置 `MEERKIT_TEST_VERIFY_LOGIN=false` 可验证关闭登录检查的采集流程。测试会使用实际采集模块，通过 Streamable HTTP MCP 创建并清理临时页面，需要扩展在线，默认要求抖音已登录。令牌只用于本地调试，不属于监控配置。
 
 DOM 夹具测试覆盖已观察到的页面结构，平台改版后仍需结合真实页面调整选择器。

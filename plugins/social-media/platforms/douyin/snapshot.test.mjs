@@ -50,8 +50,8 @@ function fixture() {
     .set('#semiTabpost [data-e2e="user-tab-count"]', works);
   return { document, header, anchor, image, profile, metrics, works };
 }
-function run(f) {
-  return vm.runInNewContext(expression, {
+function run(f, verifyLogin = true) {
+  return vm.runInNewContext(`(${expression.trim()})(${verifyLogin})`, {
     document: f.document,
     location: { href: 'https://www.douyin.com/user/test-id' },
     Element, Node: { TEXT_NODE: 3, ELEMENT_NODE: 1 }, URL,
@@ -59,6 +59,23 @@ function run(f) {
   });
 }
 const panelSelector = '#login-panel-new,#douyin-login-new-id,#douyin_login_comp_flat_panel';
+
+test('disabled login verification skips all login DOM queries and retains counts', () => {
+  const f = fixture();
+  f.document.set(panelSelector, new Element('扫码登录'));
+  const query = f.document.querySelectorAll.bind(f.document);
+  f.document.querySelectorAll = (selector) => {
+    assert.notEqual(selector, panelSelector);
+    assert.notEqual(selector, 'header');
+    return query(selector);
+  };
+  const result = run(f, false);
+  assert.equal(result.auth_state, 'unchecked');
+  assert.equal(result.nickname, '雪儿爱跑步🏃🏻‍♀️');
+  assert.equal(result.metrics.followers.raw, '1.2万');
+  f.document.set('#captcha_container,#captcha-verify-container,iframe[src*="captcha"]', new Element('验证'));
+  assert.equal(run(f, false).blocked, true);
+});
 
 test('extracts visible profile, emoji and abbreviated metrics', () => {
   const result = run(fixture());

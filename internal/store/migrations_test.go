@@ -2,7 +2,9 @@ package store
 
 import (
 	"context"
+	"strings"
 	"testing"
+	"time"
 )
 
 func TestSchemaMigrationsKeepTokenSchemaInV1(t *testing.T) {
@@ -26,6 +28,53 @@ func TestSchemaMigrationsKeepTokenSchemaInV1(t *testing.T) {
 	}
 	if count != 0 {
 		t.Fatalf("expected empty api_tokens table, got %d rows", count)
+	}
+}
+
+func TestAPITokenInitializationIsIdempotent(t *testing.T) {
+	ctx := context.Background()
+	database, err := OpenStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer database.Close()
+	token := APIToken{ID: "initialized-token", Name: "After initialization", Type: "api", TokenHash: "hash", CreatedAt: time.Now().UTC()}
+	if err := database.CreateAPIToken(ctx, token); err != nil {
+		t.Fatal(err)
+	}
+	if err := database.createInitialSchema(ctx); err != nil {
+		t.Fatal("initial schema creation must be idempotent", err)
+	}
+	if _, err := database.GetAPIToken(ctx, token.ID); err != nil {
+		t.Fatal("existing token was lost", err)
+	}
+	for _, name := range []string{"idx_api_tokens_name", "idx_api_tokens_type", "idx_api_tokens_expires", "idx_api_tokens_revoked"} {
+		if exists, err := database.indexExists(ctx, name); err != nil || !exists {
+			t.Fatalf("index %s missing: %v", name, err)
+		}
+	}
+}
+
+func TestStartupDetectsMissingAPITokenTable(t *testing.T) {
+	dir := t.TempDir()
+	database, err := OpenStore(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := database.db.Exec(`DROP TABLE api_tokens`); err != nil {
+		database.Close()
+		t.Fatal(err)
+	}
+	database.Close()
+	for _, autoMigrate := range []bool{false, true} {
+		db, err := Open(context.Background(), Options{DataDir: dir, AutoMigrate: autoMigrate})
+		if err == nil {
+			db.Close()
+			t.Fatal("expected missing token table to fail startup")
+		}
+		if !strings.Contains(err.Error(), "API token schema is unavailable") {
+			t.Fatal(err)
+		}
 	}
 }
 

@@ -1,4 +1,4 @@
-(() => {
+(verifyLogin = true) => {
   // Read rendered DOM only. Do not read cookies, storage, framework state or APIs.
   const visible = (element) => {
     if (!element || !element.isConnected) return false;
@@ -10,16 +10,19 @@
     return rect.width > 0 && rect.height > 0;
   };
   const text = (element) => (element?.innerText || "").trim();
-  const panels = Array.from(document.querySelectorAll("#login-panel-new,#douyin-login-new-id,#douyin_login_comp_flat_panel")).filter(visible);
-  const header = document.querySelector("header");
-  const loginEntry = Array.from(header?.querySelectorAll("button,div,span,a") || []).some((e) => visible(e) && e.children.length === 0 && text(e) === "登录");
-  const avatar = Array.from(header?.querySelectorAll("a[href]") || []).some((anchor) => {
-    try {
-      const url = new URL(anchor.href, location.href);
-      return url.protocol === "https:" && url.hostname === "www.douyin.com" && url.pathname === "/user/self" && visible(anchor) && Array.from(anchor.querySelectorAll('[data-e2e="live-avatar"] img')).some(visible);
-    } catch { return false; }
-  });
-  const auth = loginEntry || panels.some((e) => /扫码登录|验证码登录|密码登录/.test(text(e))) ? "logged_out" : panels.length ? "unknown" : avatar ? "logged_in" : "unknown";
+  let auth = "unchecked";
+  if (verifyLogin) {
+    const panels = Array.from(document.querySelectorAll("#login-panel-new,#douyin-login-new-id,#douyin_login_comp_flat_panel")).filter(visible);
+    const header = document.querySelector("header");
+    const loginEntry = Array.from(header?.querySelectorAll("button,div,span,a") || []).some((e) => visible(e) && e.children.length === 0 && text(e) === "登录");
+    const avatar = Array.from(header?.querySelectorAll("a[href]") || []).some((anchor) => {
+      try {
+        const url = new URL(anchor.href, location.href);
+        return url.protocol === "https:" && url.hostname === "www.douyin.com" && url.pathname === "/user/self" && visible(anchor) && Array.from(anchor.querySelectorAll('[data-e2e="live-avatar"] img')).some(visible);
+      } catch { return false; }
+    });
+    auth = loginEntry || panels.some((e) => /扫码登录|验证码登录|密码登录/.test(text(e))) ? "logged_out" : panels.length ? "unknown" : avatar ? "logged_in" : "unknown";
+  }
   const blocked = Array.from(document.querySelectorAll('#captcha_container,#captcha-verify-container,iframe[src*="captcha"]')).some(visible);
   const profiles = document.querySelectorAll('[data-e2e="user-info"]');
   const profile = profiles.length === 1 && visible(profiles[0]) ? profiles[0] : null;
@@ -50,4 +53,4 @@
       works: { matches: works.length, visible: !!profile && visible(worksNode), label: "作品", raw: worksText.slice(0, 128), truncated: worksText.length > 128 }
     }
   };
-})()
+}

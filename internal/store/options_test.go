@@ -41,6 +41,12 @@ func TestMySQLSchemaGeneration(t *testing.T) {
 	if !strings.Contains(deliveryDDL, "`notification_deliveries`") || !strings.Contains(deliveryDDL, "`payload_json` longtext") {
 		t.Fatalf("unexpected mysql delivery DDL: %s", deliveryDDL)
 	}
+	tokenDDL := db.NewCreateTable().Model((*apiTokenModel)(nil)).IfNotExists().String()
+	for _, fragment := range []string{"CREATE TABLE IF NOT EXISTS `api_tokens`", "`token_hash` varchar(128)", "`secret_ciphertext` longtext", "`scopes_json` longtext", "PRIMARY KEY (`id`)"} {
+		if !strings.Contains(tokenDDL, fragment) {
+			t.Fatalf("mysql API token DDL is missing %q: %s", fragment, tokenDDL)
+		}
+	}
 }
 
 type staticMySQLConnector struct{}

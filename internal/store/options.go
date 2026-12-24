@@ -68,7 +68,8 @@ func Open(ctx context.Context, options Options) (*Store, error) {
 			_ = orm.Close()
 			return nil, fmt.Errorf("migrate %s database: %w", options.Type, err)
 		}
-	} else if err := store.validateSchema(ctx); err != nil {
+	}
+	if err := store.validateSchema(ctx); err != nil {
 		_ = orm.Close()
 		return nil, fmt.Errorf("validate %s database schema: %w", options.Type, err)
 	}

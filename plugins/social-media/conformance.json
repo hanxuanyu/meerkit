@@ -18,6 +18,17 @@
       "config": {"sec_user_id": "MS4w_test-id", "capture_mode": "popup"}
     },
     {
+      "name": "public collection without login verification",
+      "module_type": "social-media-douyin",
+      "config": {"sec_user_id": "MS4w_test-id", "verify_login": false}
+    },
+    {
+      "name": "login verification requires a boolean",
+      "module_type": "social-media-douyin",
+      "config": {"sec_user_id": "MS4w_test-id", "verify_login": "false"},
+      "expect_validation_error": true
+    },
+    {
       "name": "unsupported capture mode",
       "module_type": "social-media-douyin",
       "config": {"sec_user_id": "MS4w_test-id", "capture_mode": "hidden"},

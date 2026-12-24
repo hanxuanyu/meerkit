@@ -36,7 +36,11 @@ func TestLiveMCP(t *testing.T) {
 	if err := client.rpc(ctx, "notifications/initialized", nil, nil); err != nil {
 		t.Fatal(err)
 	}
-	config, err := json.Marshal(Config{SecUserID: account, AgentID: os.Getenv("MEERKIT_TEST_BROWSER_AGENT_ID"), TimeoutSeconds: 60, CaptureMode: os.Getenv("MEERKIT_TEST_CAPTURE_MODE")})
+	captureMode := os.Getenv("MEERKIT_TEST_CAPTURE_MODE")
+	if captureMode == "" {
+		captureMode = "background_tab"
+	}
+	config, err := json.Marshal(Config{SecUserID: account, AgentID: os.Getenv("MEERKIT_TEST_BROWSER_AGENT_ID"), TimeoutSeconds: 60, CaptureMode: captureMode, VerifyLogin: os.Getenv("MEERKIT_TEST_VERIFY_LOGIN") != "false"})
 	if err != nil {
 		t.Fatal(err)
 	}

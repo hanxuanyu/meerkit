@@ -19,6 +19,41 @@ func (s *Store) schemaMigrations() []schemaMigration {
 	}
 }
 
+func (s *Store) createAPITokenSchema(ctx context.Context) error {
+	if _, err := s.orm.NewCreateTable().Model((*apiTokenModel)(nil)).IfNotExists().Exec(ctx); err != nil {
+		return err
+	}
+	if err := s.optimizeMySQLTable(ctx, "api_tokens"); err != nil {
+		return err
+	}
+	for _, index := range []struct {
+		name   string
+		column string
+		unique bool
+	}{
+		{"idx_api_tokens_name", "name", true},
+		{"idx_api_tokens_type", "type", false},
+		{"idx_api_tokens_expires", "expires_at", false},
+		{"idx_api_tokens_revoked", "revoked_at", false},
+	} {
+		exists, err := s.indexExists(ctx, index.name)
+		if err != nil {
+			return err
+		}
+		if exists {
+			continue
+		}
+		query := s.orm.NewCreateIndex().Model((*apiTokenModel)(nil)).Index(index.name).Column(index.column)
+		if index.unique {
+			query = query.Unique()
+		}
+		if _, err := query.Exec(ctx); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (s *Store) addStatusVisualization(ctx context.Context) error {
 	// Fresh schemas already contain the column. Existing schemas are upgraded
 	// without rewriting any saved status sources or trend state.
@@ -80,7 +115,13 @@ func (s *Store) validateSchema(ctx context.Context) error {
 			return fmt.Errorf("schema version %d is not installed; enable auto_migrate", migration.version)
 		}
 	}
-	return nil
+	// Check the actual table as well as the version records. Early v1 databases
+	// may predate token management and must not fail only on the first API call.
+	rows, err := s.orm.NewSelect().Model((*apiTokenModel)(nil)).Where("1 = 0").Rows(ctx)
+	if err != nil {
+		return fmt.Errorf("API token schema is unavailable: %w", err)
+	}
+	return rows.Close()
 }
 
 func (s *Store) createInitialSchema(ctx context.Context) error {
@@ -104,7 +145,6 @@ func (s *Store) createInitialSchema(ctx context.Context) error {
 		{name: "module_descriptor_snapshots", model: (*moduleDescriptorSnapshotModel)(nil)},
 		{name: "system_configs", model: (*systemConfigModel)(nil)},
 		{name: "admin_sessions", model: (*adminSessionModel)(nil)},
-		{name: "api_tokens", model: (*apiTokenModel)(nil)},
 	}
 	for _, value := range models {
 		query := s.orm.NewCreateTable().Model(value.model).IfNotExists()
@@ -141,10 +181,6 @@ func (s *Store) createInitialSchema(ctx context.Context) error {
 		{name: "idx_notification_deliveries_inapp", model: (*notificationDeliveryModel)(nil), columns: []string{"notifier_type", "is_read", "created_at"}},
 		{name: "idx_plugins_signer_fingerprint", model: (*pluginModel)(nil), columns: []string{"signer_fingerprint"}},
 		{name: "idx_admin_sessions_expiry", model: (*adminSessionModel)(nil), columns: []string{"expires_at"}},
-		{name: "idx_api_tokens_name", model: (*apiTokenModel)(nil), columns: []string{"name"}, unique: true},
-		{name: "idx_api_tokens_type", model: (*apiTokenModel)(nil), columns: []string{"type"}},
-		{name: "idx_api_tokens_expires", model: (*apiTokenModel)(nil), columns: []string{"expires_at"}},
-		{name: "idx_api_tokens_revoked", model: (*apiTokenModel)(nil), columns: []string{"revoked_at"}},
 	}
 	for _, index := range indexes {
 		exists, err := s.indexExists(ctx, index.name)
@@ -161,6 +197,9 @@ func (s *Store) createInitialSchema(ctx context.Context) error {
 		if _, err := query.Exec(ctx); err != nil {
 			return err
 		}
+	}
+	if err := s.createAPITokenSchema(ctx); err != nil {
+		return err
 	}
 	return s.seedBuiltInChannel(ctx)
 }

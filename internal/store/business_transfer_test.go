@@ -56,6 +56,51 @@ func TestBusinessBackupRoundTripAndRollback(t *testing.T) {
 	exerciseBusinessBackup(t, source, target)
 }
 
+func TestAPITokensAfterImportIntoFreshInstance(t *testing.T) {
+	ctx := context.Background()
+	source, err := OpenStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer source.Close()
+	seedBusinessBackup(t, source, "source")
+	if err := source.CreateAPIToken(ctx, APIToken{ID: "source-token", Name: "Source API token", Type: "api", TokenHash: "source-hash", CreatedAt: time.Now().UTC()}); err != nil {
+		t.Fatal(err)
+	}
+	snapshot, err := source.ExportBusinessData(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, mode := range []string{"merge configuration", "replace configuration", "restore business data"} {
+		t.Run(mode, func(t *testing.T) {
+			target, err := OpenStore(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer target.Close()
+			ensureRuntimeRows(t, target)
+			input := snapshotImport(t, snapshot)
+			if mode != "restore business data" {
+				input.Data = nil
+				input.Replace = mode == "replace configuration"
+			}
+			if _, err := target.ImportConfiguration(ctx, input); err != nil {
+				t.Fatal(err)
+			}
+			if tokens, err := target.ListAPITokens(ctx); err != nil || len(tokens) != 0 {
+				t.Fatalf("source tokens must remain instance-local: %v %v", tokens, err)
+			}
+			token := APIToken{ID: "new-token", Name: "After import", Type: "api", TokenHash: "new-hash", CreatedAt: time.Now().UTC()}
+			if err := target.CreateAPIToken(ctx, token); err != nil {
+				t.Fatalf("create API token after import: %v", err)
+			}
+			if got, err := target.GetAPITokenByHash(ctx, token.TokenHash); err != nil || got.ID != token.ID {
+				t.Fatalf("read API token after import: %+v %v", got, err)
+			}
+		})
+	}
+}
+
 func exerciseBusinessBackup(t *testing.T, source, target *Store) {
 	t.Helper()
 	ctx := context.Background()
