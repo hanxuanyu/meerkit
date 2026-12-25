@@ -63,7 +63,7 @@ type statusBoardItemModel struct {
 	ThresholdsJSON             string        `bun:"thresholds_json,type:longtext,notnull"`
 	HistoryLimit               int           `bun:"history_limit,notnull"`
 	SortOrder                  int           `bun:"sort_order,notnull,default:0"`
-	GridWidth                  int           `bun:"grid_width,notnull,default:6"`
+	GridWidth                  int           `bun:"grid_width,notnull,default:0"`
 	VisualizationJSON          string        `bun:"visualization_json,type:varchar(128),notnull,default:'{}'"`
 	TrendRulesJSON             string        `bun:"trend_rules_json,type:longtext,notnull"`
 	NotificationChannelIDsJSON string        `bun:"notification_channel_ids_json,type:longtext,notnull"`

@@ -93,6 +93,13 @@ func (s *Service) monitorSources(ctx context.Context, value core.Monitor) (Sourc
 	return result, nil
 }
 
+func ValidateGridWidth(width int) error {
+	if width < 0 || width > 12 {
+		return errors.New("看板网格宽度必须为自动或 1 到 12 列")
+	}
+	return nil
+}
+
 func (s *Service) NormalizeAndValidate(ctx context.Context, item *core.StatusBoardItem, resetRuntime bool) error {
 	item.Name = strings.TrimSpace(item.Name)
 	if item.Name == "" {
@@ -104,18 +111,34 @@ func (s *Service) NormalizeAndValidate(ctx context.Context, item *core.StatusBoa
 	if item.HistoryLimit < 20 || item.HistoryLimit > 200 {
 		return errors.New("展示执行次数必须在 20 到 200 之间")
 	}
-	if item.GridWidth == 0 {
-		item.GridWidth = 6
-	}
-	if item.GridWidth < 1 || item.GridWidth > 12 {
-		return errors.New("看板网格宽度必须在 1 到 12 之间")
+	if err := ValidateGridWidth(item.GridWidth); err != nil {
+		return err
 	}
 	if item.SortOrder < 0 {
 		return errors.New("看板顺序不能小于 0")
 	}
-	monitorValue, err := s.store.GetMonitor(ctx, item.MonitorID)
+	_, err := s.store.GetMonitor(ctx, item.MonitorID)
 	if err != nil {
 		return errors.New("监控项不存在")
+	}
+	if item.Visualization.Type == "overlay" {
+		if err := NormalizeVisualization(item); err != nil {
+			return err
+		}
+		items, err := s.store.ListStatusBoardItems(ctx)
+		if err != nil {
+			return err
+		}
+		numeric := make(map[string]bool)
+		for _, source := range items {
+			numeric[source.ID] = source.Visualization.Type != "overlay" && source.Source.ValueType == core.StatusValueNumber
+		}
+		for _, entry := range item.Visualization.Series {
+			if !numeric[entry.ID] {
+				return errors.New("叠加卡片只能选择已有的数值看板项，请重新选择指标")
+			}
+		}
+		return nil
 	}
 	sources, err := s.Sources(ctx, item.MonitorID)
 	if err != nil {
@@ -201,7 +224,6 @@ func (s *Service) NormalizeAndValidate(ctx context.Context, item *core.StatusBoa
 			return fmt.Errorf("通知渠道 %s 不存在", channelID)
 		}
 	}
-	_ = monitorValue
 	if resetRuntime || item.RuntimeState.Rules == nil {
 		item.RuntimeState = core.StatusItemRuntimeState{EvaluationStartedAt: time.Now().UTC(), Rules: map[string]core.TrendRuleState{}}
 	}
@@ -286,6 +308,12 @@ func (s *Service) SnapshotWindow(ctx context.Context, window *core.StatusBoardWi
 			groups[item.MonitorID] = group
 			sources[item.MonitorID], _ = s.monitorSources(ctx, monitorValue)
 		}
+		// Overlay cards reuse the visible source cards in this snapshot, including
+		// their own sample limits. Never fetch additional records for references.
+		if item.Visualization.Type == "overlay" {
+			group.Items = append(group.Items, core.StatusBoardItemView{StatusBoardItem: item, SourceLabel: "叠加分析", Samples: []core.StatusSample{}})
+			continue
+		}
 		key := fmt.Sprintf("%s:%d", item.MonitorID, item.HistoryLimit)
 		if window != nil {
 			key = item.MonitorID
@@ -331,7 +359,32 @@ func NormalizeVisualization(item *core.StatusBoardItem) error {
 	if item.Visualization.Type == "" {
 		item.Visualization.Type = "status"
 	}
+	if item.Visualization.Type != "overlay" {
+		item.Visualization.Series = nil
+		item.Visualization.Normalized = false
+	}
 	switch item.Visualization.Type {
+	case "overlay":
+		if len(item.Visualization.Series) < 2 || len(item.Visualization.Series) > 6 {
+			return errors.New("叠加卡片需要选择 2 至 6 个数值指标")
+		}
+		seen := map[string]bool{item.ID: true}
+		for _, entry := range item.Visualization.Series {
+			if entry.ID == "" || seen[entry.ID] {
+				return errors.New("叠加指标不能为空、重复或引用自身")
+			}
+			seen[entry.ID] = true
+			switch entry.Type {
+			case "line", "bar", "area":
+			default:
+				return errors.New("叠加指标仅支持折线、柱状或面积")
+			}
+		}
+		item.Source = core.StatusItemSource{Kind: core.StatusSourceOverlay}
+		item.Invert = false
+		item.Thresholds, item.TrendRules, item.NotificationChannelIDs = nil, nil, nil
+		item.RuntimeState = core.StatusItemRuntimeState{Rules: map[string]core.TrendRuleState{}}
+		return nil
 	case "status", "stat":
 		return nil
 	case "line", "smooth", "step", "area", "bar", "scatter":
@@ -351,7 +404,7 @@ func (s *Service) EvaluateExecution(ctx context.Context, monitorValue core.Monit
 	}
 	result := ExecutionEvaluation{ItemStates: map[string]core.StatusItemRuntimeState{}, Events: []PendingNotification{}, Stream: StreamEvent{Type: "record_created", MonitorID: monitorValue.ID, RecordID: record.ID, Items: []StreamItem{}}}
 	for _, item := range items {
-		if !item.Enabled {
+		if !item.Enabled || item.Visualization.Type == "overlay" {
 			continue
 		}
 		maxWindow := 1

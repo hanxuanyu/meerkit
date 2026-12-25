@@ -8,7 +8,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from ".
 
 const DateTimeRangePicker = lazy(() => import("./DateTimeRangePicker").then((module) => ({ default: module.DateTimeRangePicker })));
 
-export function StatusBoardRange({ value, onChange, window }) {
+export function StatusBoardRange({ value, onChange, window, children }) {
   const [selection, setSelection] = useState(value.preset || "recent");
   const [open, setOpen] = useState(false);
   const pendingCustom = useRef(false);
@@ -33,6 +33,7 @@ export function StatusBoardRange({ value, onChange, window }) {
       }
     }}>{Object.entries(rangePresets).map(([key, label]) => <SelectItem key={key} value={key}>{label}</SelectItem>)}</SelectContent></Select>
       {selection === "custom" && <Popover open={open} onOpenChange={changeOpen}><PopoverTrigger asChild><Button type="button" variant="outline" className="status-range-trigger" aria-label="选择自定义时间范围"><CalendarDays size={15} /><span>{value.preset === "custom" ? formatRange(value) : "选择开始与结束时间"}</span><ChevronDown size={14} /></Button></PopoverTrigger><PopoverContent align="start" className="status-range-popover" aria-label="自定义时间范围"><Suspense fallback={<div className="status-range-loading" role="status">正在加载日期范围…</div>}><DateTimeRangePicker initialDraft={draft} onApply={(range) => { onChange(range); setOpen(false); }} onCancel={() => changeOpen(false)} /></Suspense></PopoverContent></Popover>}
+      {children}
     </div>
     <small>{window ? (value.preset !== "custom" ? `${formatRange(window)} · ` : "") : "按每个看板项设置的最近执行次数展示 · "}历史范围受记录保留策略限制</small>
   </section>;

@@ -56,6 +56,14 @@ func TestStatusBoardChartAPIAndPublicTimeRange(t *testing.T) {
 	if err != nil || loaded.Visualization.Type != "stat" || loaded.GridWidth != 8 || loaded.SortOrder != 3 || !loaded.RuntimeState.Rules["active"].Active || !loaded.RuntimeState.EvaluationStartedAt.Equal(item.RuntimeState.EvaluationStartedAt) {
 		t.Fatalf("presentation reset runtime: %+v %v", loaded, err)
 	}
+	response = request(http.MethodPatch, "/", `{"grid_width":0}`, gin.Params{{Key: "id", Value: item.ID}}, server.updateStatusBoardItem)
+	if response.Code != http.StatusOK {
+		t.Fatalf("automatic layout update failed: %d %s", response.Code, response.Body.String())
+	}
+	loaded, err = database.GetStatusBoardItem(ctx, item.ID)
+	if err != nil || loaded.GridWidth != 0 {
+		t.Fatalf("automatic layout was not persisted: %+v %v", loaded, err)
+	}
 	response = request(http.MethodPatch, "/", `{"visualization":{"type":"line"}}`, gin.Params{{Key: "id", Value: item.ID}}, server.updateStatusBoardItem)
 	if response.Code != http.StatusBadRequest {
 		t.Fatalf("boolean line chart accepted: %d", response.Code)

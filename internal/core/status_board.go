@@ -6,6 +6,7 @@ const (
 	StatusSourceConditionOverall = "condition_overall"
 	StatusSourceConditionRule    = "condition_rule"
 	StatusSourceResultField      = "result_field"
+	StatusSourceOverlay          = "overlay"
 
 	StatusValueBoolean = "boolean"
 	StatusValueNumber  = "number"
@@ -96,8 +97,15 @@ type StatusBoardItem struct {
 }
 
 // StatusVisualization controls presentation independently of status evaluation.
-type StatusVisualization struct {
+type StatusOverlaySeries struct {
+	ID   string `json:"id"`
 	Type string `json:"type"`
+}
+
+type StatusVisualization struct {
+	Type       string                `json:"type"`
+	Series     []StatusOverlaySeries `json:"series,omitempty"`
+	Normalized bool                  `json:"normalized,omitempty"`
 }
 
 type StatusSample struct {

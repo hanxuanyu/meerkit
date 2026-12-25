@@ -5,7 +5,6 @@ import { ThemeSwitcher } from "../components/theme/ThemeSwitcher";
 import { IconButton } from "../components/ui/IconButton";
 import { api } from "../lib/api";
 
-import { StatusBoardRange } from "../features/statusboard/StatusBoardRange";
 import { StatusBoardOverlay } from "../features/statusboard/StatusBoardOverlay";
 import { statusBoardQuery } from "../features/statusboard/chartData";
 
@@ -45,7 +44,9 @@ export function PublicStatusBoardPage({ token }) {
 
   return <main className="public-status-page">
     <header className="public-status-header"><div className="public-status-brand"><img src="/brand-mark.png" alt="" /><span><strong>Meerkit</strong></span></div><div className="public-status-spacer" aria-hidden="true" /><div className="public-status-refresh"><span>{snapshot?.generated_at ? `更新于 ${formatPublicTime(snapshot.generated_at)}` : "正在获取状态"}</span><ThemeSwitcher /><IconButton variant="outline" size="default" title="刷新状态" aria-label="刷新状态" disabled={refreshing} onClick={() => void load({ quiet: true })}>{refreshing ? <LoaderCircle className="spin" size={15} /> : <RefreshCw size={15} />}</IconButton></div></header>
-    <section className="public-status-content"><StatusBoardRange value={range} onChange={setRange} window={snapshot?.window} /><StatusBoardOverlay key={token} snapshot={snapshot || { groups: [] }} window={snapshot?.window} readOnly persist={false} loading={loading} error={error} />{loading ? <div className="public-status-state"><LoaderCircle className="spin" size={22} /><strong>正在加载状态看板</strong></div> : error ? <div className="public-status-state is-error"><ShieldCheck size={22} /><strong>{error}</strong><span>请向分享者确认链接是否仍然有效。</span></div> : snapshot?.groups?.length ? <StatusBoardSnapshotView key={statusBoardQuery(range)} snapshot={snapshot} readOnly /> : <div className="public-status-state"><RadioTower size={22} /><strong>当前分享范围内没有看板项</strong></div>}</section>
+    <section className="public-status-content"><StatusBoardOverlay key={token} snapshot={snapshot} range={range} onRangeChange={setRange} readOnly loading={loading} error={error}>
+      {({ selection, candidates }) => loading ? <div className="public-status-state"><LoaderCircle className="spin" size={22} /><strong>正在加载状态看板</strong></div> : error ? <div className="public-status-state is-error"><ShieldCheck size={22} /><strong>{error}</strong><span>请向分享者确认链接是否仍然有效。</span></div> : snapshot?.groups?.length ? <StatusBoardSnapshotView key={statusBoardQuery(range)} snapshot={snapshot} selection={selection} candidates={candidates} readOnly /> : <div className="public-status-state"><RadioTower size={22} /><strong>当前分享范围内没有看板项</strong></div>}
+    </StatusBoardOverlay></section>
   </main>;
 }
 

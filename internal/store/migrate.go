@@ -21,7 +21,7 @@ func (s *Store) schemaMigrations() []schemaMigration {
 }
 
 func (s *Store) addStatusBoardLayout(ctx context.Context) error {
-	for _, column := range []struct{ name, definition string }{{"sort_order", "INTEGER NOT NULL DEFAULT 0"}, {"grid_width", "INTEGER NOT NULL DEFAULT 6"}} {
+	for _, column := range []struct{ name, definition string }{{"sort_order", "INTEGER NOT NULL DEFAULT 0"}, {"grid_width", "INTEGER NOT NULL DEFAULT 0"}} {
 		var count int
 		var err error
 		if s.databaseType == DatabaseMySQL {

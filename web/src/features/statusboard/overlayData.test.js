@@ -3,7 +3,7 @@ import test from "node:test";
 import * as echarts from "echarts/core";
 import { SVGRenderer } from "echarts/renderers";
 import "./echarts.js";
-import { overlayCandidates, overlayOption, overlayPreferences, overlayUnits } from "./overlayData.js";
+import { toggleOverlay, resolveOverlay, overlayAxisLayout, overlayCandidates, overlayOption, overlayPreferences, overlayUnits } from "./overlayData.js";
 import { formatChartDate } from "./chartData.js";
 
 const at = (hour) => new Date(2026, 11, 20, hour).toISOString();
@@ -69,6 +69,19 @@ test("raw mode rejects more than two units and normalization handles constant an
   assert.equal(option.series[2].data[0].sample.numeric, -10);
 });
 
+test("raw mode separates same-unit series with very different magnitudes", () => {
+  const large = entry("large", "人");
+  large.item = { ...large.item, samples: samples.map((sample) => ({ ...sample, numeric: sample.numeric == null ? null : sample.numeric * 1000 })) };
+  const series = [entry("small", "人"), large];
+  assert.deepEqual(overlayAxisLayout(series), ["series:small", "series:large"]);
+  const option = overlayOption(series);
+  assert.equal(option.yAxis.length, 2);
+  assert.notEqual(option.series[0].yAxisIndex, option.series[1].yAxisIndex);
+  assert.match(option.aria.description, /独立纵轴/);
+  assert.equal(option.series[0].lineStyle.type, "solid");
+  assert.equal(option.series[1].lineStyle.type, "dashed");
+});
+
 test("rich-text overlay tooltips include weekday, true per-series sample time and original values", () => {
   const series = [entry("a"), entry("b", "ms", "bar")];
   const option = overlayOption(series, undefined, true, false, true);
@@ -99,3 +112,15 @@ for (const normalized of [false, true]) {
     } finally { chart.dispose(); }
   });
 }
+
+test("selection preserves order and styles, excludes nested overlays, and caps at six", () => {
+  const candidates = overlayCandidates([{ monitor: { id: "m" }, items: [entry("a").item, entry("b").item, { ...entry("combo").item, visualization: { type: "overlay" } }] }]);
+  assert.deepEqual(candidates.map(({ id }) => id), ["a", "b"]);
+  const initial = { series: [{ id: "b", type: "area" }], normalized: true };
+  let value = toggleOverlay(initial, "a");
+  assert.deepEqual(resolveOverlay(value, candidates).map(({ id, type }) => [id, type]), [["b","area"],["a","line"]]);
+  assert.deepEqual(toggleOverlay(value,"a"), initial);
+  for (const id of ["c","d","e","f","g"]) value = toggleOverlay(value, id);
+  assert.equal(value.series.length, 6);
+  assert.equal(resolveOverlay(value, []).length, 0);
+});

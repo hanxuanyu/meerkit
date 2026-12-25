@@ -15,6 +15,7 @@ import (
 
 	"meerkit/internal/core"
 	"meerkit/internal/statusboard"
+	"meerkit/internal/store"
 )
 
 type statusBoardItemPayload struct {
@@ -318,6 +319,18 @@ func filterPublicStatusBoardSnapshot(snapshot core.StatusBoardSnapshot, share co
 	for _, id := range share.ItemIDs {
 		itemIDs[id] = struct{}{}
 	}
+	// A group may include an overlay referencing cards outside the share.
+	// Only expose series IDs for numeric cards present in this response.
+	visible := make(map[string]bool)
+	for _, group := range snapshot.Groups {
+		_, wholeGroup := monitorIDs[group.Monitor.ID]
+		for _, item := range group.Items {
+			_, selected := itemIDs[item.ID]
+			if (wholeGroup || selected) && item.Visualization.Type != "overlay" && item.Source.ValueType == core.StatusValueNumber {
+				visible[item.ID] = true
+			}
+		}
+	}
 	response := publicStatusBoardResponse{Name: share.Name, GeneratedAt: time.Now().UTC(), Groups: []publicStatusBoardGroup{}, Window: snapshot.Window}
 	for _, group := range snapshot.Groups {
 		_, includeGroup := monitorIDs[group.Monitor.ID]
@@ -325,6 +338,15 @@ func filterPublicStatusBoardSnapshot(snapshot core.StatusBoardSnapshot, share co
 		for _, item := range group.Items {
 			if _, includeItem := itemIDs[item.ID]; !includeGroup && !includeItem {
 				continue
+			}
+			series := item.Visualization.Series
+			item.Visualization.Series = nil
+			if item.Visualization.Type == "overlay" {
+				for _, entry := range series {
+					if visible[entry.ID] {
+						item.Visualization.Series = append(item.Visualization.Series, entry)
+					}
+				}
 			}
 			activeRules := 0
 			for _, state := range item.RuntimeState.Rules {
@@ -360,6 +382,32 @@ func (a *APIServer) getStatusBoardSources(c *gin.Context) {
 		return
 	}
 	writeJSON(c.Writer, http.StatusOK, sources)
+}
+
+func (a *APIServer) reorderStatusBoardItems(c *gin.Context) {
+	service := a.requireStatusBoard(c)
+	if service == nil {
+		return
+	}
+	var payload struct {
+		MonitorID string   `json:"monitor_id"`
+		ItemIDs   []string `json:"item_ids"`
+	}
+	if err := decodeBody(c.Writer, c.Request, &payload); err != nil || payload.MonitorID == "" || len(payload.ItemIDs) == 0 {
+		writeError(c.Writer, http.StatusBadRequest, "invalid_order", "请选择监控分组和看板项顺序")
+		return
+	}
+	err := a.store.ReorderStatusBoardItems(c.Request.Context(), payload.MonitorID, payload.ItemIDs)
+	if errors.Is(err, store.ErrStatusBoardOrder) {
+		writeError(c.Writer, http.StatusConflict, "invalid_order", err.Error())
+		return
+	}
+	if err != nil {
+		writeError(c.Writer, http.StatusInternalServerError, "storage_error", err.Error())
+		return
+	}
+	service.Publish(statusboard.StreamEvent{Type: "items_reordered", MonitorID: payload.MonitorID})
+	c.Status(http.StatusNoContent)
 }
 
 func (a *APIServer) createStatusBoardItem(c *gin.Context) {
@@ -432,11 +480,21 @@ func (a *APIServer) updateStatusBoardItem(c *gin.Context) {
 	applyStatusBoardItemPayload(&item, payload)
 	reset := !reflect.DeepEqual(previousEvaluation, statusBoardEvaluationConfig(item)) || !reflect.DeepEqual(previousRules, item.TrendRules)
 	item.UpdatedAt = time.Now().UTC()
-	if err := service.NormalizeAndValidate(c.Request.Context(), &item, reset); err != nil {
-		writeError(c.Writer, http.StatusBadRequest, "validation_error", err.Error())
-		return
+	if payload.GridWidth != nil && payload == (statusBoardItemPayload{GridWidth: payload.GridWidth}) {
+		// Layout changes are also valid for a card whose source is temporarily unavailable.
+		if err := statusboard.ValidateGridWidth(item.GridWidth); err != nil {
+			writeError(c.Writer, http.StatusBadRequest, "validation_error", err.Error())
+			return
+		}
+		err = a.store.UpdateStatusBoardItemWidth(c.Request.Context(), item.ID, item.GridWidth, item.UpdatedAt)
+	} else {
+		if err := service.NormalizeAndValidate(c.Request.Context(), &item, reset); err != nil {
+			writeError(c.Writer, http.StatusBadRequest, "validation_error", err.Error())
+			return
+		}
+		err = a.store.UpdateStatusBoardItem(c.Request.Context(), item)
 	}
-	if err := a.store.UpdateStatusBoardItem(c.Request.Context(), item); err != nil {
+	if err != nil {
 		writeError(c.Writer, http.StatusInternalServerError, "storage_error", err.Error())
 		return
 	}

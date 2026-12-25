@@ -24,6 +24,15 @@ func (s *Store) UpdateStatusBoardItem(ctx context.Context, item core.StatusBoard
 	return err
 }
 
+// A resize must not overwrite an execution or a configuration edit that
+// finished while the board was open.
+func (s *Store) UpdateStatusBoardItemWidth(ctx context.Context, id string, width int, updatedAt time.Time) error {
+	_, err := s.orm.NewUpdate().Model((*statusBoardItemModel)(nil)).
+		Set("grid_width = ?", width).Set("updated_at = ?", timestamp(updatedAt)).
+		Where("id = ?", id).Exec(ctx)
+	return err
+}
+
 func (s *Store) GetStatusBoardItem(ctx context.Context, id string) (core.StatusBoardItem, error) {
 	model := new(statusBoardItemModel)
 	err := s.orm.NewSelect().Model(model).Where("id = ?", id).Scan(ctx)
@@ -61,6 +70,40 @@ func (s *Store) listStatusBoardItems(ctx context.Context, monitorID string) ([]c
 	return items, nil
 }
 
+var ErrStatusBoardOrder = errors.New("看板项已变化，请刷新后重试")
+
+// ReorderStatusBoardItems changes only layout fields, leaving any concurrent
+// monitor evaluation or edits intact. An incomplete group is never committed.
+func (s *Store) ReorderStatusBoardItems(ctx context.Context, monitorID string, ids []string) error {
+	tx, err := s.orm.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var current []string
+	if err := tx.NewSelect().Model((*statusBoardItemModel)(nil)).Column("id").Where("monitor_id = ?", monitorID).Scan(ctx, &current); err != nil {
+		return err
+	}
+	if len(ids) == 0 || len(current) != len(ids) {
+		return ErrStatusBoardOrder
+	}
+	remaining := make(map[string]bool, len(ids))
+	for _, id := range current {
+		remaining[id] = true
+	}
+	now := timestamp(time.Now().UTC())
+	for order, id := range ids {
+		if !remaining[id] {
+			return ErrStatusBoardOrder
+		}
+		delete(remaining, id)
+		if _, err := tx.NewUpdate().Model((*statusBoardItemModel)(nil)).Set("sort_order = ?", order).Set("updated_at = ?", now).Where("id = ? AND monitor_id = ?", id, monitorID).Exec(ctx); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
 func (s *Store) DeleteStatusBoardItem(ctx context.Context, id string) error {
 	_, err := s.orm.NewDelete().Model((*statusBoardItemModel)(nil)).Where("id = ?", id).Exec(ctx)
 	return err
@@ -84,9 +127,6 @@ func statusBoardItemFromDomain(item core.StatusBoardItem) *statusBoardItemModel 
 
 func statusBoardItemToDomain(model *statusBoardItemModel) (core.StatusBoardItem, error) {
 	item := core.StatusBoardItem{ID: model.ID, Name: model.Name, MonitorID: model.MonitorID, Enabled: model.Enabled, Invert: model.Invert, HistoryLimit: model.HistoryLimit, SortOrder: model.SortOrder, GridWidth: model.GridWidth}
-	if item.GridWidth == 0 {
-		item.GridWidth = 6
-	}
 	if model.VisualizationJSON != "" {
 		if err := json.Unmarshal([]byte(model.VisualizationJSON), &item.Visualization); err != nil {
 			return item, err
