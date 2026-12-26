@@ -84,6 +84,30 @@ func TestOverlayCardPersistenceScopeAndOrder(t *testing.T) {
 	if len(filterPublicStatusBoardSnapshot(snapshot, scope).Groups[0].Items[0].Visualization.Series) != 2 {
 		t.Fatal("missing shared source")
 	}
+	request(http.MethodPut, `{"monitor_ids":["other","main"]}`, server.reorderStatusBoardGroups, http.StatusNoContent)
+	request(http.MethodPut, `{"monitor_ids":[]}`, server.reorderStatusBoardGroups, http.StatusBadRequest)
+	for _, invalid := range []string{`["main"]`, `["main","main"]`, `["main","missing"]`} {
+		request(http.MethodPut, `{"monitor_ids":`+invalid+`}`, server.reorderStatusBoardGroups, http.StatusConflict)
+	}
+	// Simulate a concurrent configuration edit using the pre-reorder monitor.
+	if err := db.UpdateMonitor(ctx, snapshot.Groups[0].Monitor); err != nil {
+		t.Fatal(err)
+	}
+	reloaded, err := service.Snapshot(ctx)
+	if err != nil || len(reloaded.Groups) != 2 || reloaded.Groups[0].Monitor.ID != "other" || reloaded.Groups[1].Monitor.ID != "main" {
+		t.Fatalf("group order not saved: %+v %v", reloaded, err)
+	}
+	if items := reloaded.Groups[1].Items; len(items) != 2 || items[0].ID != card.ID || items[0].GridWidth != 9 || items[1].ID != "main-source" {
+		t.Fatalf("group reorder changed cards: %+v", items)
+	}
+	scoped, err := service.SnapshotWindow(ctx, nil, &scope)
+	if err != nil {
+		t.Fatal(err)
+	}
+	shared := filterPublicStatusBoardSnapshot(scoped, scope)
+	if len(shared.Groups) != 2 || shared.Groups[0].Monitor.ID != "other" || shared.Groups[1].Monitor.ID != "main" {
+		t.Fatalf("wrong share order: %+v", shared)
+	}
 	if err := db.DeleteStatusBoardItem(ctx, "other-source"); err != nil {
 		t.Fatal(err)
 	}

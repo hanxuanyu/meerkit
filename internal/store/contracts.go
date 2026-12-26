@@ -54,6 +54,7 @@ type NotificationRepository interface {
 }
 
 type StatusBoardRepository interface {
+	ReorderStatusBoardGroups(context.Context, []string) error
 	ReorderStatusBoardItems(context.Context, string, []string) error
 	UpdateStatusBoardItemWidth(context.Context, string, int, time.Time) error
 	CreateStatusBoardItem(context.Context, core.StatusBoardItem) error

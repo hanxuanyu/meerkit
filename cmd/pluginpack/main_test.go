@@ -33,6 +33,23 @@ func TestGenerateKeyCreatesMatchingBase64KeyPair(t *testing.T) {
 	}
 }
 
+func TestSigningOptions(t *testing.T) {
+	if signer, err := loadSigner("", ""); signer != nil || err != nil {
+		t.Fatal("unsigned packaging should remain available")
+	}
+	path, _, err := generateKey(filepath.Join(t.TempDir(), "test-signing"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ path, id string }{
+		{path, ""}, {"", "release"}, {path, "  "}, {path, "meerkit-official"}, {path + ".absent", "meerkit-official"},
+	} {
+		if _, err := loadSigner(tc.path, tc.id); err == nil {
+			t.Fatalf("unexpectedly accepted %+v", tc)
+		}
+	}
+}
+
 func TestSignIncludesPublicKey(t *testing.T) {
 	prefix := filepath.Join(t.TempDir(), "release")
 	privatePath, _, err := generateKey(prefix)
@@ -40,7 +57,11 @@ func TestSignIncludesPublicKey(t *testing.T) {
 		t.Fatal(err)
 	}
 	data := []byte("manifest")
-	encoded, err := sign(data, privatePath, "release-2026")
+	signer, err := loadSigner(privatePath, "release-2026")
+	if err != nil {
+		t.Fatal(err)
+	}
+	encoded, err := signer.sign(data)
 	if err != nil {
 		t.Fatal(err)
 	}

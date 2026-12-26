@@ -9,7 +9,7 @@ This directory contains the official monitor plugins and a source template. A mo
 | Directory | Module type | Current capability |
 | --- | --- | --- |
 | [`network`](network/README.en.md) | `http`, `tcp`, `dns`, `tls-certificate`, `icmp` | HTTP, TCP, DNS, TLS certificate, and ICMP network probes |
-| [`social-media`](social-media/README.en.md) | `social-media-douyin` | Douyin follower, work, cumulative like, and following counts from a logged-in browser |
+| [`social-media`](social-media/README.en.md) | `social-media-douyin`, `social-media-xiaohongshu` | Douyin and Xiaohongshu profile counters with optional browser login checks |
 | [`template`](template/README.en.md) | `example` | Minimal Go implementation and a conformance suite |
 
 Each plugin is an independent Go module. A development host scans manifests below `plugins.source_dir`, skips `template`, builds the plugin, and runs it from `${storage.data_dir}/plugins/development`. A release host runs installed packages only.
@@ -42,7 +42,7 @@ The manifest Schema is [`manifest.schema.json`](manifest.schema.json). A source 
 
 ## Trust model
 
-- Official monitor plugins are published separately. Import them, verify publisher fingerprints, and enable them manually. Existing `official` trust records remain valid.
+- `make package-plugins` signs releases by default. The host marks signatures verified against its embedded release key as `official`. Enable the version manually. For local tests without the key, use `UNSIGNED=1`.
 - A signed plugin from an unknown publisher cannot be enabled until the user verifies and confirms its public-key SHA-256 fingerprint.
 - Later packages signed by the same public key are recognized as trusted.
 - An unsigned package requires an explicit risk confirmation before enablement.

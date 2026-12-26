@@ -36,13 +36,15 @@ go run ./cmd/browserpack --output dist/browser-extension
 
 ## 监控插件签名
 
+`make package-plugins` 和 `make package-plugin` 默认使用 `keys/meerkit-official.private.key` 签名。宿主用内嵌的 `internal/plugin/official.public.key` 识别官方签名。默认密钥缺失或不匹配时打包失败。本地测试可用 `make package-plugins UNSIGNED=1 PLUGIN_OUTPUT=dist/test-plugins`。自定义发布者可使用以下命令。
+
 ```bash
 make generate-key KEY_PREFIX=./keys/meerkit-release
 make package-plugins TARGETS=linux/amd64 \
   SIGN_KEY=./keys/meerkit-release.private.key KEY_ID=meerkit-release-2026
 ```
 
-直接调用插件脚本时使用 `MEERKIT_PLUGIN_SIGN_KEY` 与 `MEERKIT_PLUGIN_KEY_ID` 环境变量，两者必须同时设置。私钥仅保存在发布环境，不应进入任何产物。公钥指纹需要部署方核对，也可配置 `plugins.trusted_keys`。
+直接调用批量脚本时，设置 `MEERKIT_PLUGIN_SIGN_KEY` 和 `MEERKIT_PLUGIN_KEY_ID` 以启用签名。单插件脚本使用 `--sign-key` 和 `--key-id`，PowerShell 使用 `-SignKey` 和 `-KeyID`。私钥仅保存在发布环境，单独备份，禁止提交或打入发行包。
 
 ## 部署与升级
 

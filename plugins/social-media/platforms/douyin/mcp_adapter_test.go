@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/hanxuanyu/meerkit/plugins/social-media/internal/mcptest"
 	"github.com/hanxuanyu/meerkit/sdk"
 )
 
@@ -99,13 +100,13 @@ func TestModuleOverMCPAdapter(t *testing.T) {
 		}
 	}))
 	defer server.Close()
-	client := &mcpBrowser{endpoint: server.URL, token: "test-token", client: server.Client()}
+	client := mcptest.New(server.URL, "test-token", server.Client())
 	ctx := context.Background()
-	if err := client.rpc(ctx, "initialize", map[string]any{}, nil); err != nil {
+	if err := client.RPC(ctx, "initialize", map[string]any{}, nil); err != nil {
 		t.Fatal(err)
 	}
-	defer client.closeSession()
-	if err := client.rpc(ctx, "notifications/initialized", nil, nil); err != nil {
+	defer client.CloseSession()
+	if err := client.RPC(ctx, "notifications/initialized", nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	obs, err := New(client).Execute(ctx, json.RawMessage(testConfig))

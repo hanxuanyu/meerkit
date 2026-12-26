@@ -2,7 +2,7 @@
 schema_version: 1
 id: meerkit.springboot-actuator
 name: Meerkit Spring Boot Actuator
-version: 1.0.0
+version: 1.0.1
 vendor: Meerkit
 desp: 统一封装 Spring Boot Actuator 健康接口，支持单节点和服务集群探测。
 url: https://github.com/hanxuanyu/meerkit

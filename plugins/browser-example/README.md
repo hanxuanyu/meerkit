@@ -1,6 +1,6 @@
 # Browser Example Monitor
 
-这是一个刻意保持精简的 Browser Capability 示例插件，版本仍为 `0.0.1`。它展示如何把宿主提供的浏览器原子能力组合成监控场景，而不把业务流程写入 Chrome 扩展。
+这是一个刻意保持精简的 Browser Capability 示例插件。它展示如何把宿主提供的浏览器原子能力组合成监控场景，而不把业务流程写入 Chrome 扩展。
 
 ## 示例模块
 

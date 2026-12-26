@@ -13,10 +13,12 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 
 	"github.com/hanxuanyu/meerkit/sdk"
@@ -45,6 +47,15 @@ func main() {
 	}
 	if *pluginDir == "" {
 		fail("--plugin is required")
+	}
+	signer, err := loadSigner(*privateKeyPath, *keyID)
+	if err != nil {
+		fail(err.Error())
+	}
+	if signer == nil {
+		fmt.Fprintln(os.Stderr, "pluginpack: unsigned package")
+	} else {
+		fmt.Fprintf(os.Stderr, "pluginpack: Ed25519 key_id=%s official=%t fingerprint=SHA256:%X\n", signer.keyID, pluginpkg.IsOfficialPublicKey(signer.public), sha256.Sum256(signer.public))
 	}
 	targets, err := parseTargets(*targetsFlag)
 	if err != nil {
@@ -94,7 +105,7 @@ func main() {
 	}
 	if *combined {
 		output := filepath.Join(*outputDir, fmt.Sprintf("%s-%s-all.zip", manifest.ID, manifest.Version))
-		if err := writePackage(output, *pluginDir, buildDir, manifest, manifest.Artifacts, *privateKeyPath, *keyID); err != nil {
+		if err := writePackage(output, *pluginDir, buildDir, manifest, manifest.Artifacts, signer); err != nil {
 			fail(err.Error())
 		}
 		fmt.Println(output)
@@ -106,7 +117,7 @@ func main() {
 			extension = ".zip"
 		}
 		output := filepath.Join(*outputDir, fmt.Sprintf("%s-%s-%s-%s%s", manifest.ID, manifest.Version, artifact.GOOS, artifact.GOARCH, extension))
-		if err := writePackage(output, *pluginDir, buildDir, manifest, []pluginpkg.Artifact{artifact}, *privateKeyPath, *keyID); err != nil {
+		if err := writePackage(output, *pluginDir, buildDir, manifest, []pluginpkg.Artifact{artifact}, signer); err != nil {
 			fail(err.Error())
 		}
 		fmt.Println(output)
@@ -135,7 +146,7 @@ func parseTargets(value string) ([]target, error) {
 	}
 	return result, nil
 }
-func writePackage(output, pluginDir, buildDir string, manifest pluginpkg.Manifest, artifacts []pluginpkg.Artifact, keyPath, keyID string) error {
+func writePackage(output, pluginDir, buildDir string, manifest pluginpkg.Manifest, artifacts []pluginpkg.Artifact, signer *packageSigner) error {
 	manifest.Artifacts = artifacts
 	if err := manifest.Validate(sdk.ProtocolVersion); err != nil {
 		return err
@@ -157,8 +168,8 @@ func writePackage(output, pluginDir, buildDir string, manifest pluginpkg.Manifes
 			files[name] = data
 		}
 	}
-	if keyPath != "" {
-		signature, err := sign(pluginpkg.SignaturePayload(manifestBytes, files), keyPath, keyID)
+	if signer != nil {
+		signature, err := signer.sign(pluginpkg.SignaturePayload(manifestBytes, files))
 		if err != nil {
 			return err
 		}
@@ -182,7 +193,8 @@ func writeZIP(path string, files map[string][]byte) error {
 		return err
 	}
 	writer := zip.NewWriter(output)
-	for name, data := range files {
+	for _, name := range slices.Sorted(maps.Keys(files)) {
+		data := files[name]
 		header := &zip.FileHeader{Name: filepath.ToSlash(name), Method: zip.Deflate}
 		header.SetMode(0o600)
 		if strings.HasPrefix(name, "bin/") {
@@ -211,7 +223,8 @@ func writeTarGZ(path string, files map[string][]byte) error {
 	}
 	gzipWriter := gzip.NewWriter(output)
 	writer := tar.NewWriter(gzipWriter)
-	for name, data := range files {
+	for _, name := range slices.Sorted(maps.Keys(files)) {
+		data := files[name]
 		mode := int64(0o600)
 		if strings.HasPrefix(name, "bin/") {
 			mode = 0o700
@@ -235,28 +248,45 @@ func writeTarGZ(path string, files map[string][]byte) error {
 	}
 	return output.Close()
 }
-func sign(data []byte, path, keyID string) ([]byte, error) {
-	if keyID == "" {
-		return nil, fmt.Errorf("--key-id is required with --sign-key")
+
+type packageSigner struct {
+	keyID   string
+	private ed25519.PrivateKey
+	public  ed25519.PublicKey
+}
+
+func loadSigner(path, keyID string) (*packageSigner, error) {
+	if path == "" && keyID == "" {
+		return nil, nil
+	}
+	if path == "" || strings.TrimSpace(keyID) == "" {
+		return nil, fmt.Errorf("--sign-key and --key-id must be set together")
 	}
 	encoded, err := os.ReadFile(path)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("read signing key: %w (use UNSIGNED=1 for a local unsigned make build)", err)
 	}
 	key, err := base64.StdEncoding.DecodeString(strings.TrimSpace(string(encoded)))
-	if err != nil {
-		return nil, err
-	}
-	if len(key) != ed25519.PrivateKeySize {
+	if err != nil || len(key) != ed25519.PrivateKeySize {
 		return nil, fmt.Errorf("signing key must contain a base64 Ed25519 private key")
 	}
 	privateKey := ed25519.PrivateKey(key)
+	if !privateKey.Equal(ed25519.NewKeyFromSeed(privateKey.Seed())) {
+		return nil, fmt.Errorf("inconsistent Ed25519 signing key")
+	}
 	publicKey := privateKey.Public().(ed25519.PublicKey)
+	if keyID == "meerkit-official" && !pluginpkg.IsOfficialPublicKey(publicKey) {
+		return nil, fmt.Errorf("signing key does not match internal/plugin/official.public.key; use a separate KEY_ID for a custom publisher")
+	}
+	return &packageSigner{keyID: keyID, private: privateKey, public: publicKey}, nil
+}
+
+func (s *packageSigner) sign(data []byte) ([]byte, error) {
 	return json.Marshal(map[string]any{
 		"version":    1,
-		"key_id":     keyID,
-		"public_key": base64.StdEncoding.EncodeToString(publicKey),
-		"signature":  base64.StdEncoding.EncodeToString(ed25519.Sign(privateKey, data)),
+		"key_id":     s.keyID,
+		"public_key": base64.StdEncoding.EncodeToString(s.public),
+		"signature":  base64.StdEncoding.EncodeToString(ed25519.Sign(s.private, data)),
 	})
 }
 

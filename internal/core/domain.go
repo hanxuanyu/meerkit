@@ -237,6 +237,7 @@ type NotifierModule interface {
 
 type Monitor struct {
 	ID                     string          `json:"id"`
+	StatusBoardOrder       int             `json:"status_board_order,omitempty"`
 	Name                   string          `json:"name"`
 	ModuleType             string          `json:"module_type"`
 	ModuleVersion          string          `json:"module_version"`

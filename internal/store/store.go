@@ -181,7 +181,8 @@ func applyModuleAvailabilityFilter(query *bun.SelectQuery, available []string, w
 func monitorFromDomain(monitor core.Monitor) *monitorModel {
 	conditionActive, lastSuccess := monitorRuntimeFlags(monitor.RuntimeState)
 	return &monitorModel{
-		ID: monitor.ID, Name: monitor.Name, ModuleType: monitor.ModuleType, ModuleVersion: monitor.ModuleVersion, ModuleConfigVersion: monitor.ModuleConfigVersion,
+		StatusBoardOrder: monitor.StatusBoardOrder,
+		ID:               monitor.ID, Name: monitor.Name, ModuleType: monitor.ModuleType, ModuleVersion: monitor.ModuleVersion, ModuleConfigVersion: monitor.ModuleConfigVersion,
 		SchedulesJSON: jsonString(monitor.Schedules), Enabled: monitor.Enabled, ModuleConfigJSON: string(monitor.ModuleConfig), ConditionConfigJSON: string(monitor.ConditionConfig),
 		NotificationChannelIDsJSON: jsonString(monitor.NotificationChannelIDs), RuntimeStateJSON: string(monitor.RuntimeState), ConditionActive: conditionActive, LastSuccess: lastSuccess,
 		CreatedAt: timestamp(monitor.CreatedAt), UpdatedAt: timestamp(monitor.UpdatedAt),
@@ -190,7 +191,8 @@ func monitorFromDomain(monitor core.Monitor) *monitorModel {
 
 func monitorToDomain(model *monitorModel) (core.Monitor, error) {
 	monitor := core.Monitor{
-		ID: model.ID, Name: model.Name, ModuleType: model.ModuleType, ModuleVersion: model.ModuleVersion, ModuleConfigVersion: model.ModuleConfigVersion,
+		StatusBoardOrder: model.StatusBoardOrder,
+		ID:               model.ID, Name: model.Name, ModuleType: model.ModuleType, ModuleVersion: model.ModuleVersion, ModuleConfigVersion: model.ModuleConfigVersion,
 		Enabled: model.Enabled, ModuleConfig: json.RawMessage(model.ModuleConfigJSON), ConditionConfig: json.RawMessage(model.ConditionConfigJSON), RuntimeState: json.RawMessage(model.RuntimeStateJSON),
 	}
 	if err := json.Unmarshal([]byte(model.SchedulesJSON), &monitor.Schedules); err != nil {

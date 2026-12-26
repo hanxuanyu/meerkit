@@ -66,8 +66,16 @@ function edgeScroll(list, y) {
 // Preview with CSS order and span so React keeps the mounted charts, focus
 // and pointer capture intact. Persist a single change when the gesture ends.
 export function startCardDrag(event, resize, commit, onEnd) {
+  return startLayoutDrag(event, resize, false, commit, onEnd);
+}
+
+export function startGroupDrag(event, commit, onEnd) {
+  return startLayoutDrag(event, false, true, commit, onEnd);
+}
+
+function startLayoutDrag(event, resize, vertical, commit, onEnd) {
   const handle = event.currentTarget;
-  const card = handle.closest("[data-card-id]");
+  const card = handle.closest(vertical ? "[data-group-id]" : "[data-card-id]");
   const list = card.parentElement;
   const cards = Array.from(list.children);
   const from = cards.indexOf(card);
@@ -111,7 +119,8 @@ export function startCardDrag(event, resize, commit, onEnd) {
     }
     const position = slot(card);
     for (const [key, value] of Object.entries(position)) list.style.setProperty(`--slot-${key}`, `${value}px`);
-    card.style.transform = `translate(${localX - offsetX - position.left}px, ${localY - offsetY - position.top}px)`;
+    const dx = vertical ? 0 : localX - offsetX - position.left;
+    card.style.transform = `translate(${dx}px, ${localY - offsetY - position.top}px)`;
   }
 
   function tick() {
@@ -126,7 +135,7 @@ export function startCardDrag(event, resize, commit, onEnd) {
     x = e.clientX;
     y = e.clientY;
     if (!active) {
-      if (Math.hypot(x - startX, y - startY) < 4) return;
+      if (Math.hypot(vertical ? 0 : x - startX, y - startY) < 4) return;
       active = true;
       list.dataset.layout = resize ? "resize" : "order";
       if (resize) card.dataset.resizing = String(startWidth);

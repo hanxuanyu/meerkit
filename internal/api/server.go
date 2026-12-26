@@ -197,6 +197,7 @@ func (a *APIServer) Router() http.Handler {
 	api.DELETE("/status-board/shares/:id/permanent", a.permanentlyDeleteStatusBoardShare)
 	api.GET("/status-board/sources", a.getStatusBoardSources)
 	api.PUT("/status-board/order", a.reorderStatusBoardItems)
+	api.PUT("/status-board/groups/order", a.reorderStatusBoardGroups)
 	api.POST("/status-board/items", a.createStatusBoardItem)
 	api.GET("/status-board/items/:id", a.getStatusBoardItem)
 	api.PATCH("/status-board/items/:id", a.updateStatusBoardItem)

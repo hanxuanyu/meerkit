@@ -9,15 +9,19 @@ import (
 	"testing"
 	"time"
 
+	"github.com/hanxuanyu/meerkit/plugins/social-media/internal/profile"
 	"github.com/hanxuanyu/meerkit/sdk"
 )
+
+type snapshot = profile.Snapshot
+type metricNode = profile.MetricNode
 
 const testConfig = `{"sec_user_id":"MS4w_test-id","agent_id":"agent"}`
 
 func validSnapshot() snapshot {
 	return snapshot{URL: profileURL("MS4w_test-id"), AuthState: "logged_in", ProfileMatches: 1, Nickname: "博主🏃🏻‍♀️", Handle: "test", Metrics: map[string]metricNode{
-		"followers": {1, true, "粉丝", "1.2万", false}, "works": {1, true, "作品", "106", false},
-		"total_likes": {1, true, "获赞", "6.8万", false}, "following": {1, true, "关注", "0", false},
+		"followers": {Matches: 1, Visible: true, Label: "粉丝", Raw: "1.2万"}, "works": {Matches: 1, Visible: true, Label: "作品", Raw: "106"},
+		"total_likes": {Matches: 1, Visible: true, Label: "获赞", Raw: "6.8万"}, "following": {Matches: 1, Visible: true, Label: "关注", Raw: "0"},
 	}}
 }
 
@@ -89,7 +93,7 @@ func TestConfig(t *testing.T) {
 
 func TestInspect(t *testing.T) {
 	config, _ := decodeConfig(json.RawMessage(testConfig))
-	result, err := inspect(validSnapshot(), config)
+	result, err := New(nil).collector(config).Inspect(validSnapshot())
 	if err != nil || result["followers_count"] != int64(12000) || result["followers_approximate"] != true || result["following_count"] != int64(0) || result["following_approximate"] != false {
 		t.Fatalf("%v %v", result, err)
 	}
@@ -111,17 +115,17 @@ func TestInspect(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			s := validSnapshot()
 			tc.mutate(&s)
-			_, err := inspect(s, config)
+			_, err := New(nil).collector(config).Inspect(s)
 			if err == nil {
 				t.Fatal("unexpected success")
 			}
-			var pending *pendingError
-			var typed *executionError
+			var pending *profile.PendingError
+			var typed *profile.ExecutionError
 			if tc.code == "pending" {
 				if !errors.As(err, &pending) {
 					t.Fatal(err)
 				}
-			} else if !errors.As(err, &typed) || typed.code != tc.code {
+			} else if !errors.As(err, &typed) || typed.Code != tc.code {
 				t.Fatal(err)
 			}
 		})
@@ -132,7 +136,7 @@ func TestInspect(t *testing.T) {
 			node := s.Metrics[key]
 			node.Raw = raw
 			s.Metrics[key] = node
-			if _, err := inspect(s, config); err == nil {
+			if _, err := New(nil).collector(config).Inspect(s); err == nil {
 				t.Fatalf("accepted %s %q", key, raw)
 			}
 		}
@@ -141,7 +145,7 @@ func TestInspect(t *testing.T) {
 			n := s.Metrics[key]
 			mutate(&n)
 			s.Metrics[key] = n
-			if _, err := inspect(s, config); err == nil {
+			if _, err := New(nil).collector(config).Inspect(s); err == nil {
 				t.Fatal("accepted malformed node")
 			}
 		}
@@ -150,7 +154,7 @@ func TestInspect(t *testing.T) {
 			n := s.Metrics[key]
 			n.Raw = raw
 			s.Metrics[key] = n
-			if _, err := inspect(s, config); err != nil {
+			if _, err := New(nil).collector(config).Inspect(s); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -232,9 +236,9 @@ func TestPublicCollectionStillRequiresCompleteData(t *testing.T) {
 	m.pollInterval = time.Millisecond
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Millisecond)
 	defer cancel()
-	_, err := m.poll(ctx, sdk.BrowserTarget{}, Config{SecUserID: "MS4w_test-id", VerifyLogin: false})
-	var typed *executionError
-	if !errors.As(err, &typed) || typed.code != "data_not_ready" {
+	_, err := m.collector(Config{SecUserID: "MS4w_test-id", Options: profile.Options{VerifyLogin: false}}).Poll(ctx, sdk.BrowserTarget{})
+	var typed *profile.ExecutionError
+	if !errors.As(err, &typed) || typed.Code != "data_not_ready" {
 		t.Fatalf("expected incomplete public counts to fail with data_not_ready: %v", err)
 	}
 }
@@ -319,14 +323,14 @@ func TestPollTimeout(t *testing.T) {
 		m := New(b)
 		m.pollInterval = time.Millisecond
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Millisecond)
-		_, err := m.poll(ctx, sdk.BrowserTarget{}, Config{SecUserID: "MS4w_test-id", VerifyLogin: true})
+		_, err := m.collector(Config{SecUserID: "MS4w_test-id", Options: profile.Options{VerifyLogin: true}}).Poll(ctx, sdk.BrowserTarget{})
 		cancel()
-		var typed *executionError
+		var typed *profile.ExecutionError
 		want := "data_not_ready"
 		if auth == "unknown" {
 			want = "login_state_unknown"
 		}
-		if !errors.As(err, &typed) || typed.code != want {
+		if !errors.As(err, &typed) || typed.Code != want {
 			t.Fatalf("%s: %v", auth, err)
 		}
 	}

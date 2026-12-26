@@ -42,6 +42,7 @@ func TestImportConfigurationMergeAndReplace(t *testing.T) {
 	updatedChannel := oldChannel
 	updatedChannel.Name = "Updated"
 	newMonitor := transferTestMonitor("monitor-new", "New monitor", oldChannel.ID, now)
+	newMonitor.StatusBoardOrder = 2
 	newShare := core.StatusBoardShare{ID: "share-new", Token: "new-share-token", Name: "New share", MonitorIDs: []string{newMonitor.ID}, Active: true, CreatedAt: now}
 	result, err := database.ImportConfiguration(ctx, ConfigurationImport{Runtime: runtimeDomains(t, app.DefaultRuntimeConfig()), NotificationChannels: []core.NotificationChannel{updatedChannel}, Monitors: []core.Monitor{newMonitor}, StatusBoardShares: []core.StatusBoardShare{newShare}})
 	if err != nil {
@@ -53,6 +54,9 @@ func TestImportConfigurationMergeAndReplace(t *testing.T) {
 	monitors, err := database.ListMonitors(ctx)
 	if err != nil || len(monitors) != 2 {
 		t.Fatalf("merged monitors = %d, err=%v", len(monitors), err)
+	}
+	if saved, err := database.GetMonitor(ctx, newMonitor.ID); err != nil || saved.StatusBoardOrder != 2 {
+		t.Fatalf("group order after import = %d, err=%v", saved.StatusBoardOrder, err)
 	}
 	channel, err := database.GetChannel(ctx, oldChannel.ID)
 	if err != nil || channel.Name != "Updated" {

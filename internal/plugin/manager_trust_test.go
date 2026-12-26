@@ -52,19 +52,28 @@ func TestTrustPublisherAppliesToLaterPlugins(t *testing.T) {
 	}
 }
 
-func TestOfficialPackageBootstrapsPublisherTrust(t *testing.T) {
+func TestOfficialSignatureUsesOnlyPinnedPublicKey(t *testing.T) {
 	manager, closeManager := newTrustTestManager(t)
 	defer closeManager()
-	_, privateKey, err := ed25519.GenerateKey(rand.Reader)
+	publicKey, privateKey, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
 	officialArchive := writeSignedTestPackage(t, "meerkit.official", "official", privateKey)
-	official, err := manager.Import(context.Background(), officialArchive, ImportOptions{Official: true})
+	ctx := context.Background()
+	untrusted, err := manager.Import(ctx, officialArchive, ImportOptions{})
+	if err != nil || untrusted.Official || untrusted.Verified || untrusted.TrustState != trustStateUntrusted {
+		t.Fatalf("unrecognized publisher: %+v %v", untrusted, err)
+	}
+	// Install a test trust anchor without requiring access to any release secret.
+	original := officialPublicKey
+	t.Cleanup(func() { officialPublicKey = original })
+	officialPublicKey = base64.StdEncoding.EncodeToString(publicKey) + "\n"
+	official, err := manager.Import(ctx, officialArchive, ImportOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !official.Verified || official.TrustState != trustStateOfficial {
+	if !official.Official || !official.Verified || official.TrustState != trustStateOfficial || official.Enabled {
 		t.Fatalf("official plugin state = %#v", official)
 	}
 	laterArchive := writeSignedTestPackage(t, "meerkit.later", "later", privateKey)
@@ -72,8 +81,16 @@ func TestOfficialPackageBootstrapsPublisherTrust(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !later.Verified || later.TrustState != trustStateTrusted {
-		t.Fatalf("official publisher was not bootstrapped: %#v", later)
+	if !later.Official || !later.Verified || later.TrustState != trustStateOfficial || later.Enabled {
+		t.Fatalf("official signer was not recognized: %#v", later)
+	}
+	_, otherKey, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := manager.Import(ctx, writeSignedTestPackage(t, "meerkit.other", "other", otherKey), ImportOptions{})
+	if err != nil || other.Official || other.Verified || other.TrustState != trustStateUntrusted {
+		t.Fatalf("same key ID with another key: %+v %v", other, err)
 	}
 }
 

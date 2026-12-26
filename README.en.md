@@ -70,7 +70,7 @@ Meerkit's packager builds only the Go plugins in this repository. Third-party ma
 | `make docs-dev` | Start the VitePress documentation site |
 | `make docs-build` | Build the static documentation site |
 | `go test ./...` | Test the root Go module |
-| `make package-plugins` | Package all publishable official plugins |
+| `make package-plugins` | Sign and package publishable plugins with the release key. Use `UNSIGNED=1` for local tests |
 | `make package-browser` | Package the browser extension separately |
 | `make package VERSION=v0.1.0` | Build host-only release archives for macOS, Linux, and Windows on amd64 and arm64; use `TARGETS` to select platforms |
 | `meerkit admin reset-key --key '...'` | Reset the administrator key and revoke all sessions |

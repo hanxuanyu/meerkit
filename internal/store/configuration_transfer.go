@@ -212,12 +212,12 @@ func upsertMonitorTx(ctx context.Context, tx *sql.Tx, monitor core.Monitor) erro
 	if err != nil {
 		return err
 	}
-	values := []any{model.Name, model.ModuleType, model.ModuleVersion, model.ModuleConfigVersion, model.SchedulesJSON, model.Enabled, model.ModuleConfigJSON, model.ConditionConfigJSON, model.NotificationChannelIDsJSON, model.RuntimeStateJSON, model.ConditionActive, model.LastSuccess, model.CreatedAt, model.UpdatedAt, model.ID}
+	values := []any{model.Name, model.ModuleType, model.ModuleVersion, model.ModuleConfigVersion, model.SchedulesJSON, model.Enabled, model.ModuleConfigJSON, model.ConditionConfigJSON, model.NotificationChannelIDsJSON, model.RuntimeStateJSON, model.ConditionActive, model.LastSuccess, model.CreatedAt, model.UpdatedAt, model.StatusBoardOrder, model.ID}
 	if exists {
-		_, err = tx.ExecContext(ctx, `UPDATE monitors SET name=?,module_type=?,module_version=?,module_config_version=?,schedules_json=?,enabled=?,module_config_json=?,condition_config_json=?,notification_channel_ids_json=?,runtime_state_json=?,condition_active=?,last_success=?,created_at=?,updated_at=? WHERE id=?`, values...)
+		_, err = tx.ExecContext(ctx, `UPDATE monitors SET name=?,module_type=?,module_version=?,module_config_version=?,schedules_json=?,enabled=?,module_config_json=?,condition_config_json=?,notification_channel_ids_json=?,runtime_state_json=?,condition_active=?,last_success=?,created_at=?,updated_at=?,status_board_order=? WHERE id=?`, values...)
 		return err
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO monitors(id,name,module_type,module_version,module_config_version,schedules_json,enabled,module_config_json,condition_config_json,notification_channel_ids_json,runtime_state_json,condition_active,last_success,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, model.ID, model.Name, model.ModuleType, model.ModuleVersion, model.ModuleConfigVersion, model.SchedulesJSON, model.Enabled, model.ModuleConfigJSON, model.ConditionConfigJSON, model.NotificationChannelIDsJSON, model.RuntimeStateJSON, model.ConditionActive, model.LastSuccess, model.CreatedAt, model.UpdatedAt)
+	_, err = tx.ExecContext(ctx, `INSERT INTO monitors(id,name,module_type,module_version,module_config_version,schedules_json,enabled,module_config_json,condition_config_json,notification_channel_ids_json,runtime_state_json,condition_active,last_success,created_at,updated_at,status_board_order) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, model.ID, model.Name, model.ModuleType, model.ModuleVersion, model.ModuleConfigVersion, model.SchedulesJSON, model.Enabled, model.ModuleConfigJSON, model.ConditionConfigJSON, model.NotificationChannelIDsJSON, model.RuntimeStateJSON, model.ConditionActive, model.LastSuccess, model.CreatedAt, model.UpdatedAt, model.StatusBoardOrder)
 	return err
 }
 

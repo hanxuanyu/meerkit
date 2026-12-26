@@ -2,7 +2,7 @@
 schema_version: 1
 id: meerkit.browser-example
 name: Browser Example Monitor
-version: 0.0.1
+version: 0.0.2
 vendor: Meerkit
 desp: 精简演示 CSS 元素读取、持久标签页复用和网络响应采集。
 url: https://github.com/hanxuanyu/meerkit

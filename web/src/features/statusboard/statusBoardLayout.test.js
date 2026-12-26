@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { moveCard, nearestSlot, resizedGridWidth, startCardDrag } from "./statusBoardLayout.js";
+import { moveCard, nearestSlot, resizedGridWidth, startCardDrag, startGroupDrag } from "./statusBoardLayout.js";
 
 test("sort by the original slots across rows, gaps and unequal column spans", () => {
   const slots = [
@@ -66,6 +66,34 @@ function grid(t, saved = true) {
   const paint = () => { const callbacks = [...frames.values()]; frames.clear(); callbacks.forEach(fn => fn()); };
   return { start, send, paint, card, neighbour, handle, list, commits, animations };
 }
+
+test("group drag stays vertical, previews unequal heights and rolls back a rejected save", async t => {
+  const g = grid(t);
+  const { card, neighbour, handle, list } = g;
+  card.offsetHeight = 50;
+  neighbour.offsetHeight = 140;
+  for (const node of list.children) {
+    Object.defineProperty(node, "offsetLeft", { value: 0 });
+    node.offsetWidth = list.clientWidth;
+  }
+  Object.defineProperty(card, "offsetTop", { get: () => card.style.order === "1" ? 150 : 0 });
+  Object.defineProperty(neighbour, "offsetTop", { get: () => neighbour.style.order === "0" ? 0 : 60 });
+  handle.closest = selector => selector === "[data-group-id]" ? card : null;
+  startGroupDrag({ currentTarget: handle, clientX: 30, clientY: 30, pointerId: 7, preventDefault() {} },
+    async target => { g.commits.push(target); return false; }, () => {});
+  g.send("pointermove", 100);
+  g.paint();
+  assert.equal(card.style.transform, "translate(0px, -90px)");
+  assert.equal(list.style["--slot-top"], "150px");
+  assert.equal(neighbour.style.order, "0");
+  assert.ok(g.animations.includes(1));
+  g.send("pointerup", 100);
+  await Promise.resolve();
+  g.paint();
+  assert.deepEqual(g.commits, [1]);
+  assert.equal(neighbour.style.order, "");
+  assert.equal(card.style.transform, "");
+});
 
 test("reorder previews displaced neighbours before committing once on release", async t => {
   const g = grid(t);

@@ -2,9 +2,9 @@
 schema_version: 1
 id: meerkit.social-media
 name: Social Media Monitor
-version: 0.3.0
+version: 0.5.1
 vendor: Meerkit
-desp: 通过浏览器按平台采集粉丝数、作品总数和累计获赞，可选验证登录状态，保留缩略数值的展示精度。
+desp: 通过浏览器采集抖音和小红书博主主页的公开计数，支持可选登录验证，保留缩略计数原文。
 url: https://github.com/hanxuanyu/meerkit
 protocol:
   min: 1
@@ -12,6 +12,11 @@ protocol:
 modules:
   - type: social-media-douyin
     name: 抖音账号数据
+    version: "1"
+    config_version: "1"
+    result_schema_version: "1"
+  - type: social-media-xiaohongshu
+    name: 小红书账号数据
     version: "1"
     config_version: "1"
     result_schema_version: "1"

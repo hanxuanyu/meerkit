@@ -351,7 +351,20 @@ func (s *Service) SnapshotWindow(ctx context.Context, window *core.StatusBoardWi
 	for _, group := range groups {
 		result.Groups = append(result.Groups, *group)
 	}
-	sort.Slice(result.Groups, func(i, j int) bool { return result.Groups[i].Monitor.Name < result.Groups[j].Monitor.Name })
+	sort.Slice(result.Groups, func(i, j int) bool {
+		a, b := result.Groups[i].Monitor, result.Groups[j].Monitor
+		// Untouched boards retain their alphabetical order. New groups follow ranked ones.
+		if (a.StatusBoardOrder > 0) != (b.StatusBoardOrder > 0) {
+			return a.StatusBoardOrder > 0
+		}
+		if a.StatusBoardOrder != b.StatusBoardOrder {
+			return a.StatusBoardOrder < b.StatusBoardOrder
+		}
+		if a.Name != b.Name {
+			return a.Name < b.Name
+		}
+		return a.ID < b.ID
+	})
 	return result, nil
 }
 

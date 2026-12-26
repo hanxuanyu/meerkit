@@ -17,6 +17,7 @@ PLUGIN ?=
 KEY_PREFIX ?= keys/meerkit-official
 SIGN_KEY ?= $(MEERKIT_PLUGIN_SIGN_KEY)
 KEY_ID ?= $(MEERKIT_PLUGIN_KEY_ID)
+UNSIGNED ?= 0
 VERSION ?= $(MEERKIT_VERSION)
 BACKEND_ARGS ?=
 DOCS_PORT ?= 5174
@@ -44,7 +45,7 @@ help:
 		'  make docs-dev           Start the VitePress documentation site' \
 		'  make docs-build         Build the documentation site' \
 		'  make docs-preview       Preview the built documentation site' \
-		'  make package-plugins    Package all publishable plugins' \
+		'  make package-plugins    Sign and package all publishable plugins' \
 		'  make package-plugin     Package PLUGIN=<plugin directory>' \
 		'  make package-browser    Package the browser extension separately' \
 		'  make package            Build host archives for all six targets' \
@@ -56,6 +57,7 @@ help:
 		'Common overrides:' \
 		'  Default targets: darwin, linux, windows on amd64 and arm64' \
 		'  TARGETS=linux/amd64,linux/arm64  SIGN_KEY=path  KEY_ID=name' \
+		'  Plugin signing defaults to keys/meerkit-official.private.key (UNSIGNED=1 for local tests)' \
 		'  VERSION=v0.1.0  KEY_PREFIX=keys/meerkit-official' \
 		'  BACKEND_ARGS="--config config.yaml"  FRONTEND_ARGS="--host 0.0.0.0"' \
 		'  DEV_BACKEND_READY_URL=http://127.0.0.1:8080/readyz  DEV_BACKEND_WAIT_SECONDS=60' \
@@ -182,24 +184,29 @@ docs-build:
 docs-preview:
 	$(NPM) --prefix $(DOCS_DIR) run preview
 
-package-plugins:
-	@MEERKIT_PLUGIN_SIGN_KEY="$(SIGN_KEY)" \
-		MEERKIT_PLUGIN_KEY_ID="$(KEY_ID)" \
-		./scripts/package-plugins.sh "$(PLUGIN_OUTPUT)" "$(TARGETS)"
-
-package-plugin:
+# A missing release key must not silently produce unsigned release archives.
+package-plugins package-plugin:
 	@set -eu; \
-	if [ -z "$(PLUGIN)" ]; then \
+	if [ "$@" = package-plugin ] && [ -z "$(PLUGIN)" ]; then \
 		echo 'PLUGIN is required, for example: make package-plugin PLUGIN=plugins/network' >&2; \
 		exit 2; \
 	fi; \
-	if [ -n "$(SIGN_KEY)" ] && [ -n "$(KEY_ID)" ]; then \
-		./scripts/package-plugins.sh --plugin "$(PLUGIN)" --output "$(PLUGIN_OUTPUT)" --targets "$(TARGETS)" --sign-key "$(SIGN_KEY)" --key-id "$(KEY_ID)"; \
-	elif [ -z "$(SIGN_KEY)" ] && [ -z "$(KEY_ID)" ]; then \
-		./scripts/package-plugins.sh --plugin "$(PLUGIN)" --output "$(PLUGIN_OUTPUT)" --targets "$(TARGETS)"; \
+	sign_key="$(SIGN_KEY)"; key_id="$(KEY_ID)"; \
+	case "$(UNSIGNED)" in \
+		1) if [ -n "$$sign_key$$key_id" ]; then echo 'UNSIGNED=1 conflicts with signing options' >&2; exit 2; fi ;; \
+		0) if [ -z "$$sign_key$$key_id" ]; then \
+			sign_key="$(KEY_PREFIX).private.key"; key_id=meerkit-official; \
+		elif [ -z "$$sign_key" ] || [ -z "$$key_id" ]; then \
+			echo 'SIGN_KEY and KEY_ID must be set together' >&2; exit 2; \
+		fi ;; \
+		*) echo 'UNSIGNED must be 0 or 1' >&2; exit 2 ;; \
+	esac; \
+	if [ "$@" = package-plugins ]; then \
+		MEERKIT_PLUGIN_SIGN_KEY="$$sign_key" MEERKIT_PLUGIN_KEY_ID="$$key_id" ./scripts/package-plugins.sh "$(PLUGIN_OUTPUT)" "$(TARGETS)"; \
 	else \
-		echo 'SIGN_KEY and KEY_ID must be set together' >&2; \
-		exit 2; \
+		set -- --plugin "$(PLUGIN)" --output "$(PLUGIN_OUTPUT)" --targets "$(TARGETS)"; \
+		if [ -n "$$sign_key" ]; then set -- "$$@" --sign-key "$$sign_key" --key-id "$$key_id"; fi; \
+		./scripts/package-plugins.sh "$$@"; \
 	fi
 
 package-browser:

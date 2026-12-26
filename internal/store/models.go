@@ -11,6 +11,7 @@ type schemaMigrationModel struct {
 
 type monitorModel struct {
 	bun.BaseModel              `bun:"table:monitors"`
+	StatusBoardOrder           int    `bun:"status_board_order,notnull,default:0"`
 	ID                         string `bun:"id,pk,type:varchar(64)"`
 	Name                       string `bun:"name,type:varchar(255),notnull"`
 	ModuleType                 string `bun:"module_type,type:varchar(160),notnull"`

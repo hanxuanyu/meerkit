@@ -176,8 +176,8 @@ function PluginActionDialog({ action, busy, onOpenChange, onConfirm }) {
   const content = type === "trust"
     ? { icon: KeyRound, title: "信任插件发布者", description: <>确认前请从独立来源核对以下公钥指纹。信任后，同一公钥签名的其他插件会自动通过验证。<code className="plugin-confirm-fingerprint">{plugin?.signer_fingerprint}</code></>, action: "确认信任", variant: "default" }
     : type === "enable"
-      ? { icon: ShieldAlert, title: "启用未验证插件", description: `“${plugin?.name || "此插件"}”没有可信签名，无法确认发布者身份。仅在确认插件来源和内容后继续。`, action: "仍然启用", variant: "destructive" }
-      : { icon: Trash2, title: "卸载插件", description: `确定卸载“${plugin?.name || "此插件"}”吗？仍被监控项引用的插件无法卸载。`, action: "确认卸载", variant: "destructive" };
+      ? { icon: ShieldAlert, title: "启用未验证插件", description: `“${plugin?.name || "此插件"} ${plugin?.version}”没有可信签名，无法确认发布者身份。仅在确认插件来源和内容后继续。`, action: "仍然启用", variant: "destructive" }
+      : { icon: Trash2, title: "卸载插件", description: `确定卸载“${plugin?.name || "此插件"} ${plugin?.version}”吗？只移除此版本的安装文件和插件包。如果监控项依赖的模块尚未由同一插件的其他启用版本接管，系统会阻止卸载。`, action: "确认卸载", variant: "destructive" };
   const Icon = content.icon;
   return <AlertDialog open={Boolean(action)} onOpenChange={onOpenChange}><AlertDialogContent><AlertDialogHeader><div className="alert-dialog-icon"><Icon size={18} /></div><AlertDialogTitle>{content.title}</AlertDialogTitle><AlertDialogDescription>{content.description}</AlertDialogDescription></AlertDialogHeader><AlertDialogFooter><AlertDialogCancel disabled={busy}>取消</AlertDialogCancel><AlertDialogAction variant={content.variant} disabled={busy} onClick={(event) => { event.preventDefault(); onConfirm(); }}>{busy ? "处理中..." : content.action}</AlertDialogAction></AlertDialogFooter></AlertDialogContent></AlertDialog>;
 }

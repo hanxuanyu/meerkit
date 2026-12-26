@@ -17,7 +17,21 @@ func (s *Store) schemaMigrations() []schemaMigration {
 		{version: 1, name: "initial cross-database schema", up: s.createInitialSchema},
 		{version: 2, name: "status board visualization", up: s.addStatusVisualization},
 		{version: 3, name: "status board layout", up: s.addStatusBoardLayout},
+		{version: 4, name: "status board group order", up: s.addStatusBoardGroupOrder},
 	}
+}
+
+func (s *Store) addStatusBoardGroupOrder(ctx context.Context) error {
+	query := `SELECT COUNT(*) FROM pragma_table_info('monitors') WHERE name='status_board_order'`
+	if s.databaseType == DatabaseMySQL {
+		query = `SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='monitors' AND column_name='status_board_order'`
+	}
+	var count int
+	if err := s.db.QueryRowContext(ctx, query).Scan(&count); err != nil || count > 0 {
+		return err
+	}
+	_, err := s.db.ExecContext(ctx, `ALTER TABLE monitors ADD COLUMN status_board_order INTEGER NOT NULL DEFAULT 0`)
+	return err
 }
 
 func (s *Store) addStatusBoardLayout(ctx context.Context) error {

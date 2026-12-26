@@ -15,8 +15,8 @@ func TestSchemaMigrationsKeepTokenSchemaInV1(t *testing.T) {
 	defer database.Close()
 
 	migrations := database.schemaMigrations()
-	if len(migrations) != 3 || migrations[0].version != 1 || migrations[1].version != 2 || migrations[2].version != 3 {
-		t.Fatalf("expected v1 through v3 migrations, got %+v", migrations)
+	if len(migrations) != 4 || migrations[0].version != 1 || migrations[1].version != 2 || migrations[2].version != 3 || migrations[3].version != 4 {
+		t.Fatalf("expected v1 through v4 migrations, got %+v", migrations)
 	}
 	if migrations[0].name != "initial cross-database schema" {
 		t.Fatalf("unexpected initial migration name: %q", migrations[0].name)
@@ -28,6 +28,33 @@ func TestSchemaMigrationsKeepTokenSchemaInV1(t *testing.T) {
 	}
 	if count != 0 {
 		t.Fatalf("expected empty api_tokens table, got %d rows", count)
+	}
+}
+
+func TestStatusGroupOrderMigration(t *testing.T) {
+	ctx := context.Background()
+	db, err := OpenStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	for _, stmt := range []string{
+		"ALTER TABLE monitors DROP COLUMN status_board_order",
+		"DELETE FROM meerkit_schema_migrations WHERE version=4",
+	} {
+		if _, err := db.db.ExecContext(ctx, stmt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := db.migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.addStatusBoardGroupOrder(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var value string
+	if err := db.db.QueryRowContext(ctx, "SELECT dflt_value FROM pragma_table_info('monitors') WHERE name='status_board_order'").Scan(&value); err != nil || value != "0" {
+		t.Fatalf("default %q %v", value, err)
 	}
 }
 

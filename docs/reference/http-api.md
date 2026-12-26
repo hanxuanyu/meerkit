@@ -150,11 +150,15 @@ Token 列表默认按创建时间倒序返回分页结果。`q` 会匹配名称�
 | GET | `/status-board` | 按监控分组的完整快照 |
 | GET | `/public/status-board/:token` | 仅返回链接授权范围内的只读看板快照 |
 | GET | `/status-board/sources?monitor_id=...` | 可选条件与结果来源 |
+| PUT | `/status-board/groups/order` | 按 `monitor_ids` 数组保存全部看板分组的顺序 |
+| PUT | `/status-board/order` | 按 `monitor_id` 和 `item_ids` 数组保存组内卡片顺序 |
 | POST | `/status-board/items` | 创建看板项 |
 | GET/PATCH/DELETE | `/status-board/items/:id` | 看板项管理 |
 | GET WebSocket | `/status-board/ws` | 新记录和配置变更事件 |
 
 创建项至少需要 `name`、`monitor_id` 和 `source`。`history_limit` 范围为 20 到 200。
+
+调整分组顺序时，按目标顺序提交当前管理看板中每个分组的监控 ID，例如 `{"monitor_ids":["monitor-b","monitor-a"]}`。成功返回 HTTP 204。提交重复、不存在或不完整的分组集合会返回 HTTP 409 和 `invalid_order`，请获取最新快照后重试。
 
 创建和更新支持 `"visualization": {"type": "line"}`。所有来源支持 `status`（默认状态条）和 `stat`（指标卡）。数值来源还支持 `line`、`area`、`bar`、`scatter`。PATCH 省略该字段时保留原设置。
 

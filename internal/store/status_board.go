@@ -72,6 +72,48 @@ func (s *Store) listStatusBoardItems(ctx context.Context, monitorID string) ([]c
 
 var ErrStatusBoardOrder = errors.New("看板项已变化，请刷新后重试")
 
+// Each visible group corresponds to one monitor with at least one board item.
+// Keep the rank independent of card order and monitor configuration updates.
+func (s *Store) ReorderStatusBoardGroups(ctx context.Context, ids []string) error {
+	tx, err := s.orm.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var current []string
+	if err := tx.NewSelect().Model((*monitorModel)(nil)).Column("id").
+		Where("id IN (SELECT monitor_id FROM status_board_items)").Scan(ctx, &current); err != nil {
+		return err
+	}
+	if !sameBoardIDs(current, ids) {
+		return ErrStatusBoardOrder
+	}
+	for index, id := range ids {
+		if _, err := tx.NewUpdate().Model((*monitorModel)(nil)).
+			Set("status_board_order = ?", index+1).Where("id = ?", id).Exec(ctx); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+func sameBoardIDs(current, ids []string) bool {
+	if len(ids) == 0 || len(current) != len(ids) {
+		return false
+	}
+	remaining := make(map[string]bool, len(current))
+	for _, id := range current {
+		remaining[id] = true
+	}
+	for _, id := range ids {
+		if !remaining[id] {
+			return false
+		}
+		delete(remaining, id)
+	}
+	return true
+}
+
 // ReorderStatusBoardItems changes only layout fields, leaving any concurrent
 // monitor evaluation or edits intact. An incomplete group is never committed.
 func (s *Store) ReorderStatusBoardItems(ctx context.Context, monitorID string, ids []string) error {
@@ -84,19 +126,11 @@ func (s *Store) ReorderStatusBoardItems(ctx context.Context, monitorID string, i
 	if err := tx.NewSelect().Model((*statusBoardItemModel)(nil)).Column("id").Where("monitor_id = ?", monitorID).Scan(ctx, &current); err != nil {
 		return err
 	}
-	if len(ids) == 0 || len(current) != len(ids) {
+	if !sameBoardIDs(current, ids) {
 		return ErrStatusBoardOrder
-	}
-	remaining := make(map[string]bool, len(ids))
-	for _, id := range current {
-		remaining[id] = true
 	}
 	now := timestamp(time.Now().UTC())
 	for order, id := range ids {
-		if !remaining[id] {
-			return ErrStatusBoardOrder
-		}
-		delete(remaining, id)
 		if _, err := tx.NewUpdate().Model((*statusBoardItemModel)(nil)).Set("sort_order = ?", order).Set("updated_at = ?", now).Where("id = ? AND monitor_id = ?", id, monitorID).Exec(ctx); err != nil {
 			return err
 		}

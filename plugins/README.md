@@ -10,7 +10,7 @@
 | --- | --- | --- |
 | [`network`](network/README.md) | `http`、`tcp`、`dns`、`tls-certificate`、`icmp` | HTTP、TCP、DNS、TLS 证书和 ICMP 网络探测 |
 | [`browser-example`](browser-example/README.md) | `browser-example-element`、`browser-example-response` | 浏览器标签页复用、DOM 读取和网络响应捕获的完整示例 |
-| [`social-media`](social-media/README.md) | `social-media-douyin` | 通过已登录浏览器读取抖音粉丝、作品、累计获赞和关注计数 |
+| [`social-media`](social-media/README.md) | `social-media-douyin`、`social-media-xiaohongshu` | 通过浏览器读取抖音和小红书博主主页计数，可选验证登录状态 |
 | [`template`](template/README.md) | `example` | Go 插件最小实现和一致性测试套件 |
 
 每个插件是独立 Go 模块。宿主开发模式会扫描 `plugins.source_dir` 下的清单，跳过 `template`，构建插件并从 `${storage.data_dir}/plugins/development` 运行。正式版本只运行已安装的插件包。
@@ -43,7 +43,7 @@ bin/<goos>-<goarch>/...  # 清单声明的制品
 
 ## 信任模型
 
-- 官方监控插件独立发布，通过管理页手动导入、确认发布者指纹并启用。原有 `official` 信任记录继续有效。
+- `make package-plugins` 默认用官方发布私钥签名。宿主用内嵌公钥验签，通过后显示“官方可信”，可手动启用。无发布密钥时可用 `UNSIGNED=1` 做本地测试。
 - 已签名但发布者未知的插件在导入后不能启用；用户必须核对并确认公钥 SHA-256 指纹。
 - 同一公钥后续签名的插件可自动识别为已信任发布者。
 - 未签名插件只能在明确确认风险后启用。

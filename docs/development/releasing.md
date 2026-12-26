@@ -2,39 +2,38 @@
 
 仓库脚本构建 Meerkit 宿主和官方 Go 插件。第三方语言插件只复用包格式与测试工具，自行负责源码到制品的构建。
 
-## 生成签名密钥
-
-```bash
-make generate-key KEY_PREFIX=./keys/meerkit-official
-```
-
-生成两个 Base64 文件，并拒绝覆盖已有路径：
-
-- `meerkit-official.private.key`：Ed25519 私钥，权限 `0600`。
-- `meerkit-official.public.key`：Ed25519 公钥。
-
-私钥不得提交、放入 `dist/` 或部署到应用主机。key ID 是人类可读标签；真实身份是公钥 SHA-256 指纹。
-
 ## 官方插件
 
-```bash
-make package-plugins \
-  SIGN_KEY=./keys/meerkit-official.private.key \
-  KEY_ID=meerkit-official-2026 \
-  TARGETS=linux/amd64,linux/arm64,windows/amd64,darwin/arm64
-```
-
-脚本扫描 `plugins/*/meerkit-plugin.yaml` 并跳过 `template`。每个目标独立构建，Windows 输出 `.zip`，其他平台输出 `.tar.gz`。
-
-只构建一个插件：
+`make package-plugins` 和 `make package-plugin` 默认读取 `keys/meerkit-official.private.key`，以 Ed25519 签名并写入 `meerkit-plugin.sig`。缺少私钥、私钥损坏或默认签名密钥与 `internal/plugin/official.public.key` 不匹配时，打包失败。
 
 ```bash
-make package-plugin \
-  PLUGIN=./plugins/network \
-  TARGETS=linux/amd64 \
-  SIGN_KEY=./keys/meerkit-official.private.key \
-  KEY_ID=meerkit-official-2026
+make package-plugins
+make package-plugins TARGETS=linux/amd64
+make package-plugin PLUGIN=plugins/network TARGETS=linux/amd64
 ```
+
+脚本扫描 `plugins/*/meerkit-plugin.yaml` 并跳过 `template`。每个目标独立构建，Windows 输出 `.zip`，其他平台输出 `.tar.gz`。发布前检查打包日志中的 `official=true` 和公钥指纹。
+
+### 首次配置和密钥保管
+
+现有发布环境应恢复原私钥。仅在首次建立独立发行身份或有计划地更换密钥时生成新密钥，并将公钥同步到源码后重新构建宿主。
+
+```bash
+make generate-key
+cp keys/meerkit-official.public.key internal/plugin/official.public.key
+```
+
+生成命令拒绝覆盖已有密钥。私钥文件权限为 `0600`，请单独加密备份。仅提交公钥，私钥不得进入 Git、发行包或部署主机。丢失私钥后无法继续以原身份签名。更换公钥需要更新宿主，旧宿主无法自动认定新签名为官方。
+
+### 本地测试和自定义发布者
+
+```bash
+make package-plugins UNSIGNED=1 TARGETS=current PLUGIN_OUTPUT=dist/test-plugins
+make generate-key KEY_PREFIX=keys/custom
+make package-plugins SIGN_KEY=keys/custom.private.key KEY_ID=custom PLUGIN_OUTPUT=dist/custom-plugins
+```
+
+自定义发布者须同时指定 `SIGN_KEY` 和 `KEY_ID`，也可使用环境变量 `MEERKIT_PLUGIN_SIGN_KEY` 和 `MEERKIT_PLUGIN_KEY_ID`。这些参数与 `UNSIGNED=1` 互斥。官方身份取决于签名公钥，填写相同的 key ID 不能获得官方身份。
 
 底层 `cmd/pluginpack` 只执行 `go build`，所以不适合第三方语言。它会保留源码清单的 `runtime` 启动配置，把空 `artifacts` 替换为制品路径、大小和 SHA-256，再选择性生成签名信封。
 
@@ -72,13 +71,13 @@ go run ./cmd/browserpack --output dist/browser-extension
 
 ## 插件发布与信任
 
-监控插件仍通过上面的 `make package-plugins` 或 `make package-plugin` 独立发布到 `dist/plugins`，每个插件、版本及目标各自生成压缩包。`SIGN_KEY` 与 `KEY_ID` 必须同时设置，同时省略会生成未签名插件。应用本体打包无需插件签名参数。
+监控插件仍通过上面的 `make package-plugins` 或 `make package-plugin` 独立发布到 `dist/plugins`，每个插件、版本及目标各自生成压缩包。应用本体打包无需插件签名参数。
 
 正式宿主不再扫描可执行文件旁的 `plugins/`，也不会自动导入或启用随旧发行包遗留的插件。新环境首次启动没有已安装监控模块，需要手动导入并启用插件。开发版的源码插件构建机制保持不变。
 
-通过插件管理页导入新版本，核对签名公钥指纹并信任发布者，再手动启用该版本。无签名包需要明确确认风险。也可预配置 `plugins.trusted_keys`。已有官方信任记录继续保留，同一公钥签署的新包可被识别为可信，启用操作仍由管理员执行。清单中没有可自行声明官方身份的字段。
+通过插件管理页或 `data/plugins/inbox` 导入新版本。宿主验签通过且公钥与内嵌官方公钥一致时，页面显示“官方可信”。未知发布者需要核对并信任公钥指纹，也可预配置 `plugins.trusted_keys`。未签名包须单独确认风险。旧宿主已导入的同一签名包，可在更新宿主后重新导入以刷新官方身份。
 
-`data/plugins/inbox` 仍支持扫描导入，导入本身不会切换正在运行的版本。不要复用同一插件 ID 和版本发布不同内容。
+导入不会自动切换运行版本。手动启用新版并确认监控正常后，可按版本卸载旧包。首次给已发布的未签名插件增加签名时，须提升插件版本号。同一插件 ID 和版本不能导入不同内容。
 
 ## 旧版本兼容与升级检查
 

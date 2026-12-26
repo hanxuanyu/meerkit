@@ -2,7 +2,7 @@
 schema_version: 1
 id: meerkit.network
 name: Meerkit Network
-version: 1.0.0
+version: 1.0.1
 vendor: Meerkit
 desp: 提供 HTTP、TCP、DNS、TLS 证书和 ICMP 网络监控能力。
 url: https://github.com/hanxuanyu/meerkit

@@ -69,6 +69,35 @@
       "module_type": "social-media-douyin",
       "config": {"sec_user_id": "MS4w_test-id"},
       "execute": {"success": false}
+    },
+    {
+      "name": "Xiaohongshu default profile and identity migration",
+      "module_type": "social-media-xiaohongshu",
+      "config": {"user_id": "0123456789abcdef01234567"},
+      "migration": {"from_version": "1", "to_version": "1"},
+      "execute": {"success": false}
+    },
+    {
+      "name": "Xiaohongshu explicitly allows public collection",
+      "module_type": "social-media-xiaohongshu",
+      "config": {"user_id": "0123456789abcdef01234567", "verify_login": false}
+    },
+    {
+      "name": "Xiaohongshu login verification in a popup",
+      "module_type": "social-media-xiaohongshu",
+      "config": {"user_id": "0123456789abcdef01234567", "capture_mode": "popup", "verify_login": true, "agent_id": "agent", "timeout_seconds": 5}
+    },
+    {
+      "name": "Xiaohongshu rejects displayed handles",
+      "module_type": "social-media-xiaohongshu",
+      "config": {"user_id": "12345678"},
+      "expect_validation_error": true
+    },
+    {
+      "name": "Xiaohongshu rejects a profile URL",
+      "module_type": "social-media-xiaohongshu",
+      "config": {"user_id": "https://www.xiaohongshu.com/user/profile/0123456789abcdef01234567"},
+      "expect_validation_error": true
     }
   ]
 }

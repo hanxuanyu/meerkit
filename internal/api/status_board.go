@@ -384,6 +384,31 @@ func (a *APIServer) getStatusBoardSources(c *gin.Context) {
 	writeJSON(c.Writer, http.StatusOK, sources)
 }
 
+func (a *APIServer) reorderStatusBoardGroups(c *gin.Context) {
+	service := a.requireStatusBoard(c)
+	if service == nil {
+		return
+	}
+	var payload struct {
+		MonitorIDs []string `json:"monitor_ids"`
+	}
+	if err := decodeBody(c.Writer, c.Request, &payload); err != nil || len(payload.MonitorIDs) == 0 {
+		writeError(c.Writer, http.StatusBadRequest, "invalid_order", "请提供全部监控分组的顺序")
+		return
+	}
+	err := a.store.ReorderStatusBoardGroups(c.Request.Context(), payload.MonitorIDs)
+	if errors.Is(err, store.ErrStatusBoardOrder) {
+		writeError(c.Writer, http.StatusConflict, "invalid_order", "监控分组已变化，请刷新后重试")
+		return
+	}
+	if err != nil {
+		writeError(c.Writer, http.StatusInternalServerError, "storage_error", err.Error())
+		return
+	}
+	service.Publish(statusboard.StreamEvent{Type: "groups_reordered"})
+	c.Status(http.StatusNoContent)
+}
+
 func (a *APIServer) reorderStatusBoardItems(c *gin.Context) {
 	service := a.requireStatusBoard(c)
 	if service == nil {

@@ -35,13 +35,15 @@ The browser ZIP uses the independent version from `browser-extension/manifest.js
 
 ## Monitor plugin signing
 
+`make package-plugins` and `make package-plugin` use `keys/meerkit-official.private.key` by default. The host embeds `internal/plugin/official.public.key` to identify official signatures. A missing or mismatched default key fails the build. For local testing use `make package-plugins UNSIGNED=1 PLUGIN_OUTPUT=dist/test-plugins`. For a custom publisher, run the following commands.
+
 ```bash
 make generate-key KEY_PREFIX=./keys/meerkit-release
 make package-plugins TARGETS=linux/amd64 \
   SIGN_KEY=./keys/meerkit-release.private.key KEY_ID=meerkit-release-2026
 ```
 
-Direct plugin scripts read `MEERKIT_PLUGIN_SIGN_KEY` and `MEERKIT_PLUGIN_KEY_ID` together. Keep the private key in the release environment. Verify publisher fingerprints during import or configure `plugins.trusted_keys`.
+Direct batch scripts require both `MEERKIT_PLUGIN_SIGN_KEY` and `MEERKIT_PLUGIN_KEY_ID` to sign. For one plugin, pass `--sign-key` and `--key-id` or use `-SignKey` and `-KeyID` in PowerShell. Back up the private key securely and keep it out of Git and release artifacts.
 
 ## Deployment and upgrades
 

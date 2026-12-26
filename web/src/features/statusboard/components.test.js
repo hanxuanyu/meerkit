@@ -78,6 +78,20 @@ test("overlay cards share the grid, handles and selection mode with numeric card
   assert.doesNotMatch(render(StatusBoardSnapshotView, { snapshot, candidates, readOnly: true }), /拖拽排序|组合上移|status-resize-handle/);
 });
 
+test("monitor groups can be reordered even with one card each, only in the editable board", () => {
+  const snapshot = { groups: overlaySnapshot.groups[0].items.map(item => ({
+    monitor: { id: item.id, name: item.name }, items: [item],
+  })) };
+  const props = { snapshot, candidates, onMoveGroup() {} };
+  const normal = render(StatusBoardSnapshotView, props);
+  assert.equal((normal.match(/status-group-drag/g) || []).length, 2);
+  assert.match(normal, /调整分组「指标a」顺序/);
+  assert.doesNotMatch(normal, /拖拽调整指标a顺序/);
+  for (const extra of [{ readOnly: true }, { selection: { selected: new Set(), eligible: new Set() } }, { snapshot: overlaySnapshot }]) {
+    assert.doesNotMatch(render(StatusBoardSnapshotView, { ...props, ...extra }), /status-group-drag/);
+  }
+});
+
 test("overlay view and editor share types, scales and unavailable source feedback", () => {
   const html = render(OverlaySettings, { series, value });
   for (const text of ["指标a图表类型", "指标b图表类型", "对比刻度", "左轴"]) assert.ok(html.includes(text));

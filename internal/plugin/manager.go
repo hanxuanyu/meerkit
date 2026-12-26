@@ -34,7 +34,6 @@ import (
 
 type ImportOptions struct {
 	Enable          bool
-	Official        bool
 	AllowUnverified bool
 }
 
@@ -50,6 +49,7 @@ var ErrNoDevelopmentPlugins = errors.New("no development plugins found")
 
 type signatureInfo struct {
 	Signed      bool
+	Official    bool
 	KeyID       string
 	PublicKey   string
 	Fingerprint string
@@ -79,6 +79,7 @@ type Manager struct {
 	pluginLogLevel     string
 	pluginLogFormat    string
 	browserManager     *browser.Manager
+	lifecycleMu        sync.Mutex // serialize version switches with disable and uninstall
 	mu                 sync.Mutex
 	processes          map[string]*process
 	watcher            *fsnotify.Watcher
@@ -145,6 +146,8 @@ func (m *Manager) UpdateLogConfig(ctx context.Context, level, format string) err
 	if format != "text" && format != "simple" && format != "json" {
 		return fmt.Errorf("plugins.log_format must be text, simple, or json")
 	}
+	m.lifecycleMu.Lock()
+	defer m.lifecycleMu.Unlock()
 	m.mu.Lock()
 	m.pluginLogLevel, m.pluginLogFormat = level, format
 	active := make(map[string]string, len(m.processes))
@@ -153,10 +156,8 @@ func (m *Manager) UpdateLogConfig(ctx context.Context, level, format string) err
 	}
 	m.mu.Unlock()
 	for id, version := range active {
-		if err := m.stopActive(id); err != nil {
-			return err
-		}
-		if err := m.Enable(ctx, id, version, true); err != nil {
+		m.stopActive(id, version)
+		if err := m.enableLocked(ctx, id, version, true); err != nil {
 			return err
 		}
 	}
@@ -188,7 +189,7 @@ func (m *Manager) Details(ctx context.Context, id, version string) (core.PluginD
 
 func (m *Manager) Import(ctx context.Context, archivePath string, options ImportOptions) (core.PluginInstallation, error) {
 	if m.logger != nil {
-		m.logger.Info("plugin import started", "package", filepath.Base(archivePath), "official", options.Official, "enable", options.Enable)
+		m.logger.Info("plugin import started", "package", filepath.Base(archivePath), "enable", options.Enable)
 	}
 	if !isArchive(archivePath) {
 		return core.PluginInstallation{}, fmt.Errorf("plugin package must be a .zip or .tar.gz archive")
@@ -237,10 +238,21 @@ func (m *Manager) Import(ctx context.Context, archivePath string, options Import
 	if err != nil {
 		return core.PluginInstallation{}, err
 	}
+	m.lifecycleMu.Lock()
+	defer m.lifecycleMu.Unlock()
 	if existing, getErr := m.store.GetPlugin(ctx, manifest.ID, manifest.Version); getErr == nil {
 		if existing.PackageSHA256 == packageHash {
+			// A package imported before this host knew the signing key may
+			// have been pending trust. Only promote after re-verification.
+			if signature.Official && !existing.Official {
+				existing.Official, existing.Verified, existing.TrustState = true, true, trustStateOfficial
+				existing.UpdatedAt = time.Now().UTC()
+				if err := m.store.UpsertPlugin(ctx, existing); err != nil {
+					return core.PluginInstallation{}, err
+				}
+			}
 			if options.Enable && !existing.Enabled {
-				if err := m.Enable(ctx, existing.ID, existing.Version, options.AllowUnverified || options.Official); err != nil {
+				if err := m.enableLocked(ctx, existing.ID, existing.Version, options.AllowUnverified); err != nil {
 					return existing, err
 				}
 				return m.store.GetPlugin(ctx, existing.ID, existing.Version)
@@ -251,31 +263,19 @@ func (m *Manager) Import(ctx context.Context, archivePath string, options Import
 	} else if !errors.Is(getErr, sql.ErrNoRows) {
 		return core.PluginInstallation{}, getErr
 	}
-	verified := options.Official
+	verified := signature.Official
 	trustState := trustStateUnsigned
-	if options.Official {
+	if signature.Official {
 		trustState = trustStateOfficial
-	}
-	if signature.Signed {
+	} else if signature.Signed {
 		_, trustErr := m.store.GetTrustedPluginSigner(ctx, signature.Fingerprint)
-		trusted := trustErr == nil
-		if trustErr != nil && !errors.Is(trustErr, sql.ErrNoRows) {
-			return core.PluginInstallation{}, trustErr
-		}
-		if options.Official && !trusted {
-			signer := core.TrustedPluginSigner{Fingerprint: signature.Fingerprint, KeyID: signature.KeyID, PublicKey: signature.PublicKey, Vendor: manifest.Vendor, Source: "official"}
-			if err := m.store.TrustPluginSigner(ctx, signer); err != nil {
-				return core.PluginInstallation{}, err
-			}
-			trusted = true
-		}
-		if trusted {
+		if trustErr == nil {
 			verified = true
-			if !options.Official {
-				trustState = trustStateTrusted
-			}
-		} else {
+			trustState = trustStateTrusted
+		} else if errors.Is(trustErr, sql.ErrNoRows) {
 			trustState = trustStateUntrusted
+		} else {
+			return core.PluginInstallation{}, trustErr
 		}
 	}
 	packageDir := filepath.Join(m.root, "packages", manifest.ID, manifest.Version)
@@ -300,7 +300,7 @@ func (m *Manager) Import(ctx context.Context, archivePath string, options Import
 	}
 	manifestJSON, _ := json.Marshal(manifest)
 	now := time.Now().UTC()
-	installation := core.PluginInstallation{ID: manifest.ID, Name: manifest.Name, Version: manifest.Version, Vendor: manifest.Vendor, Description: manifest.Description, URL: manifest.URL, Enabled: false, Verified: verified, Official: options.Official, TrustState: trustState, SignerKeyID: signature.KeyID, SignerFingerprint: signature.Fingerprint, SignerPublicKey: signature.PublicKey, Status: "installed", PackagePath: packagePath, BinaryPath: binaryPath, Readme: readme, PackageName: filepath.Base(packagePath), PackageSHA256: packageHash, Manifest: manifestJSON, Modules: manifest.Modules, CreatedAt: now, UpdatedAt: now}
+	installation := core.PluginInstallation{ID: manifest.ID, Name: manifest.Name, Version: manifest.Version, Vendor: manifest.Vendor, Description: manifest.Description, URL: manifest.URL, Enabled: false, Verified: verified, Official: signature.Official, TrustState: trustState, SignerKeyID: signature.KeyID, SignerFingerprint: signature.Fingerprint, SignerPublicKey: signature.PublicKey, Status: "installed", PackagePath: packagePath, BinaryPath: binaryPath, Readme: readme, PackageName: filepath.Base(packagePath), PackageSHA256: packageHash, Manifest: manifestJSON, Modules: manifest.Modules, CreatedAt: now, UpdatedAt: now}
 	if err := m.store.UpsertPlugin(ctx, installation); err != nil {
 		return core.PluginInstallation{}, err
 	}
@@ -308,7 +308,7 @@ func (m *Manager) Import(ctx context.Context, archivePath string, options Import
 		m.logger.Info("plugin installed", "plugin_id", installation.ID, "name", installation.Name, "version", installation.Version, "trust_state", installation.TrustState, "verified", installation.Verified)
 	}
 	if options.Enable {
-		if err := m.Enable(ctx, manifest.ID, manifest.Version, options.AllowUnverified || options.Official); err != nil {
+		if err := m.enableLocked(ctx, manifest.ID, manifest.Version, options.AllowUnverified); err != nil {
 			return installation, err
 		}
 		return m.store.GetPlugin(ctx, manifest.ID, manifest.Version)
@@ -317,6 +317,12 @@ func (m *Manager) Import(ctx context.Context, archivePath string, options Import
 }
 
 func (m *Manager) Enable(ctx context.Context, id, version string, allowUnverified bool) error {
+	m.lifecycleMu.Lock()
+	defer m.lifecycleMu.Unlock()
+	return m.enableLocked(ctx, id, version, allowUnverified)
+}
+
+func (m *Manager) enableLocked(ctx context.Context, id, version string, allowUnverified bool) error {
 	installation, err := m.store.GetPlugin(ctx, id, version)
 	if err != nil {
 		return err
@@ -519,7 +525,7 @@ func (m *Manager) Enable(ctx context.Context, id, version string, allowUnverifie
 		return err
 	}
 	if err := m.store.UpsertPlugin(ctx, installation); err != nil {
-		_ = m.stopActive(id)
+		m.stopActive(id, installation.Version)
 		return err
 	}
 	if m.logger != nil {
@@ -551,16 +557,16 @@ func (m *Manager) TrustPublisher(ctx context.Context, id, version, fingerprint s
 }
 
 func (m *Manager) Disable(ctx context.Context, id, version string) error {
+	m.lifecycleMu.Lock()
+	defer m.lifecycleMu.Unlock()
 	if m.logger != nil {
 		m.logger.Info("plugin disable started", "plugin_id", id, "version", version)
-	}
-	if err := m.stopActive(id); err != nil {
-		return err
 	}
 	installation, err := m.store.GetPlugin(ctx, id, version)
 	if err != nil {
 		return err
 	}
+	m.stopActive(id, installation.Version)
 	installation.Enabled, installation.Status, installation.Error, installation.UpdatedAt = false, "disabled", "", time.Now().UTC()
 	if err := m.store.UpsertPlugin(ctx, installation); err != nil {
 		return err
@@ -570,49 +576,72 @@ func (m *Manager) Disable(ctx context.Context, id, version string) error {
 	}
 	return nil
 }
-func (m *Manager) stopActive(id string) error {
-	m.registry.RemoveOwner(id)
+
+// The registry is keyed by plugin ID. Removing a different version must leave
+// the current process and all of its registered modules untouched.
+func (m *Manager) stopActive(id, version string) {
 	m.mu.Lock()
 	active := m.processes[id]
+	if active == nil || active.version != version {
+		m.mu.Unlock()
+		return
+	}
 	delete(m.processes, id)
 	m.mu.Unlock()
-	if active != nil {
-		if m.logger != nil {
-			m.logger.Info("plugin process stopping", "plugin_id", id, "version", active.version)
-		}
-		active.gate.Stop()
-		active.gate.Wait()
-		if active.bridgeCancel != nil {
-			active.bridgeCancel()
-		}
-		active.client.Kill()
-		if active.logFile != nil {
-			_ = active.logFile.Close()
-		}
-		if m.logger != nil {
-			m.logger.Info("plugin process stopped", "plugin_id", id, "version", active.version)
-		}
+	m.registry.RemoveOwner(id)
+	if m.logger != nil {
+		m.logger.Info("plugin process stopping", "plugin_id", id, "version", active.version)
 	}
-	return nil
+	active.gate.Stop()
+	active.gate.Wait()
+	if active.bridgeCancel != nil {
+		active.bridgeCancel()
+	}
+	active.client.Kill()
+	if active.logFile != nil {
+		_ = active.logFile.Close()
+	}
+	if m.logger != nil {
+		m.logger.Info("plugin process stopped", "plugin_id", id, "version", active.version)
+	}
 }
 
 func (m *Manager) Uninstall(ctx context.Context, id, version string) error {
+	m.lifecycleMu.Lock()
+	defer m.lifecycleMu.Unlock()
 	installation, err := m.store.GetPlugin(ctx, id, version)
 	if err != nil {
 		return err
 	}
+	version = installation.Version
+	// Monitors reference module types, not package versions. A different
+	// enabled version takes over only the types it still provides.
+	covered := make(map[string]bool)
+	if !installation.Enabled {
+		current, err := m.store.GetPlugin(ctx, id, "")
+		if err != nil {
+			return err
+		}
+		if current.Enabled && current.Version != version {
+			for _, module := range current.Modules {
+				covered[module.Type] = true
+			}
+		}
+	}
 	types := make([]string, 0, len(installation.Modules))
 	for _, module := range installation.Modules {
-		types = append(types, module.Type)
+		if !covered[module.Type] {
+			types = append(types, module.Type)
+		}
 	}
 	count, err := m.store.CountMonitorReferences(ctx, types)
 	if err != nil {
 		return err
 	}
 	if count > 0 {
-		return fmt.Errorf("plugin is referenced by %d monitor(s)", count)
+		return fmt.Errorf("plugin %s@%s is referenced by %d monitor(s)", id, version, count)
 	}
-	_ = m.stopActive(id)
+	m.stopActive(id, version)
 	if err := m.store.DeletePlugin(ctx, id, version); err != nil {
 		return err
 	}
@@ -735,6 +764,7 @@ func (m *Manager) supervise(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
+			m.lifecycleMu.Lock()
 			m.mu.Lock()
 			active := make(map[string]*process, len(m.processes))
 			for id, value := range m.processes {
@@ -748,7 +778,7 @@ func (m *Manager) supervise(ctx context.Context) {
 						m.logger.Error("plugin process exited", "plugin_id", id, "version", value.version)
 						m.logger.Info("plugin restart started", "plugin_id", id, "version", value.version)
 					}
-					if err := m.Enable(ctx, id, value.version, true); err != nil {
+					if err := m.enableLocked(ctx, id, value.version, true); err != nil {
 						if m.logger != nil {
 							m.logger.Error("plugin restart failed", "plugin_id", id, "version", value.version, "error", err)
 						}
@@ -757,6 +787,7 @@ func (m *Manager) supervise(ctx context.Context) {
 					}
 				}
 			}
+			m.lifecycleMu.Unlock()
 		}
 	}
 }
@@ -812,14 +843,16 @@ func (m *Manager) Close() {
 	if m.watcher != nil {
 		_ = m.watcher.Close()
 	}
+	m.lifecycleMu.Lock()
+	defer m.lifecycleMu.Unlock()
 	m.mu.Lock()
-	ids := make([]string, 0, len(m.processes))
-	for id := range m.processes {
-		ids = append(ids, id)
+	active := make(map[string]string, len(m.processes))
+	for id, value := range m.processes {
+		active[id] = value.version
 	}
 	m.mu.Unlock()
-	for _, id := range ids {
-		_ = m.stopActive(id)
+	for id, version := range active {
+		m.stopActive(id, version)
 	}
 	if m.logger != nil {
 		m.logger.Info("plugin manager stopped")
@@ -1047,7 +1080,7 @@ func inspectSignature(stage string, manifest []byte) (signatureInfo, error) {
 	if err != nil || len(decoded) != ed25519.SignatureSize || !ed25519.Verify(ed25519.PublicKey(publicKey), payload, decoded) {
 		return signatureInfo{}, fmt.Errorf("manifest signature is invalid")
 	}
-	return signatureInfo{Signed: true, KeyID: signature.KeyID, PublicKey: base64.StdEncoding.EncodeToString(publicKey), Fingerprint: publicKeyFingerprint(publicKey)}, nil
+	return signatureInfo{Signed: true, Official: IsOfficialPublicKey(publicKey), KeyID: signature.KeyID, PublicKey: base64.StdEncoding.EncodeToString(publicKey), Fingerprint: publicKeyFingerprint(publicKey)}, nil
 }
 
 func publicKeyFingerprint(publicKey []byte) string {

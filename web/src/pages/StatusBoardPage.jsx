@@ -15,7 +15,7 @@ import { StatusBoardShareDialog } from "../features/statusboard/StatusBoardShare
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "../components/ui/Tooltip";
 
 import { StatusHistoryChart } from "../features/statusboard/StatusHistoryChart";
-import { moveCard, resizedGridWidth, startCardDrag } from "../features/statusboard/statusBoardLayout";
+import { moveCard, resizedGridWidth, startCardDrag, startGroupDrag } from "../features/statusboard/statusBoardLayout";
 import { overlayLimit, resolveOverlay } from "../features/statusboard/overlayData";
 import { OverlayChart, StatusBoardOverlay } from "../features/statusboard/StatusBoardOverlay";
 import { formatChartDate, numericSummary, statusBoardQuery } from "../features/statusboard/chartData";
@@ -110,6 +110,9 @@ export function StatusBoardPage({ monitors, channels, refreshVersion = 0, onOpen
   const moveItem = (group, from, to) => saveLayout("order", "PUT", {
     monitor_id: group.monitor.id, item_ids: moveCard(group.items, from, to).map((item) => item.id),
   });
+  const moveGroup = (from, to) => saveLayout("groups/order", "PUT", {
+    monitor_ids: moveCard(snapshot.groups, from, to).map((group) => group.monitor.id),
+  });
   const resizeItem = (item, width) => saveLayout(`items/${item.id}`, "PATCH", { grid_width: width });
   const confirmDelete = async (event) => {
     event.preventDefault();
@@ -127,7 +130,7 @@ export function StatusBoardPage({ monitors, channels, refreshVersion = 0, onOpen
   const itemCount = snapshot.groups.reduce((total, group) => total + group.items.length, 0);
   return <div className="page-stack status-board-page"><PageHeader eyebrow="STATUS BOARD" title="状态看板" description={`${snapshot.groups.length} 个监控分组 · ${itemCount} 个看板项`} /><div className="status-board-toolbar"><span><Activity size={15} />{snapshot.groups.length} 个分组 · {itemCount} 个看板项</span><div><Button size="sm" variant="outline" onClick={() => setShareDialogOpen(true)} disabled={!snapshot.groups.length}><Share2 size={14} />分享</Button><Button size="sm" onClick={() => setEditing(null)} disabled={!monitors.length}><Plus size={14} />添加看板项</Button></div></div>
     <StatusBoardOverlay snapshot={snapshot} range={range} onRangeChange={setRange} onOpenExecution={onOpenExecution} onCreate={setEditing} loading={loading} error={error}>
-      {({ selection, candidates }) => loading ? <div className="records-empty">正在加载状态看板...</div> : error ? <div className="records-empty field-error">{error}</div> : !snapshot.groups.length ? <Card className="section-card"><EmptyState icon={RadioTower} title="暂无看板项" description="添加一个监控结果或条件状态。" action={<Button onClick={() => setEditing(null)} disabled={!monitors.length}><Plus size={15} />添加看板项</Button>} /></Card> : <StatusBoardSnapshotView key={statusBoardQuery(range)} snapshot={snapshot} selection={selection} candidates={candidates} onEdit={setEditing} onDuplicate={(item) => setEditing(duplicateStatusBoardDraft(item))} onDelete={setDeleteTarget} onMove={moveItem} layoutSaving={layoutSaving} onResize={resizeItem} onOpenExecution={onOpenExecution} />}
+      {({ selection, candidates }) => loading ? <div className="records-empty">正在加载状态看板...</div> : error ? <div className="records-empty field-error">{error}</div> : !snapshot.groups.length ? <Card className="section-card"><EmptyState icon={RadioTower} title="暂无看板项" description="添加一个监控结果或条件状态。" action={<Button onClick={() => setEditing(null)} disabled={!monitors.length}><Plus size={15} />添加看板项</Button>} /></Card> : <StatusBoardSnapshotView key={statusBoardQuery(range)} snapshot={snapshot} selection={selection} candidates={candidates} onEdit={setEditing} onDuplicate={(item) => setEditing(duplicateStatusBoardDraft(item))} onDelete={setDeleteTarget} onMove={moveItem} onMoveGroup={moveGroup} layoutSaving={layoutSaving} onResize={resizeItem} onOpenExecution={onOpenExecution} />}
     </StatusBoardOverlay>
     {editing !== undefined && <StatusBoardDialog snapshot={snapshot} item={editing || null} monitors={monitors} channels={channels} onClose={() => setEditing(undefined)} onSaved={saved} onError={reportError} />}
     <StatusBoardShareDialog open={shareDialogOpen} snapshot={snapshot} onOpenChange={setShareDialogOpen} notify={notify} />
@@ -135,18 +138,37 @@ export function StatusBoardPage({ monitors, channels, refreshVersion = 0, onOpen
   </div>;
 }
 
-export function StatusBoardSnapshotView({ snapshot, selection, candidates, readOnly = false, onEdit, onDuplicate, onDelete, onMove, layoutSaving, onResize, onOpenExecution }) {
-  return <TooltipProvider delayDuration={220}><div className="status-board-groups">{(snapshot.groups || []).map((group) => <StatusBoardGroup key={group.monitor.id} group={group} selection={selection} candidates={candidates} window={snapshot.window} readOnly={readOnly} onEdit={onEdit} onDuplicate={onDuplicate} onDelete={onDelete} onMove={onMove} layoutSaving={layoutSaving} onResize={onResize} onOpenExecution={onOpenExecution} />)}</div></TooltipProvider>;
+export function StatusBoardSnapshotView({ snapshot, selection, candidates, readOnly = false, onEdit, onDuplicate, onDelete, onMove, onMoveGroup, layoutSaving, onResize, onOpenExecution }) {
+  const groups = snapshot.groups || [];
+  const cancelDrag = useRef(null);
+  const layoutKey = JSON.stringify(groups.map(({ monitor, items }) => [monitor.id, items.map(({ id, grid_width }) => [id, grid_width])]));
+  // New samples can arrive mid-drag. Cancel only when the layout or editing mode changes.
+  useEffect(() => () => cancelDrag.current?.(), [layoutKey, readOnly, !!selection, layoutSaving]);
+  const sortable = groups.length > 1 && onMoveGroup && !selection && !readOnly;
+  const startGroupOrder = (event, index) => {
+    if (!event.isPrimary || event.button !== 0 || cancelDrag.current || layoutSaving) return;
+    cancelDrag.current = startGroupDrag(event, target => onMoveGroup(index, target), () => { cancelDrag.current = null; });
+  };
+  const groupKey = (event, index) => {
+    if (!["ArrowUp", "ArrowDown"].includes(event.key)) return;
+    event.preventDefault();
+    const target = index + (event.key === "ArrowUp" ? -1 : 1);
+    if (!event.repeat && !cancelDrag.current && !layoutSaving && target >= 0 && target < groups.length) onMoveGroup(index, target);
+  };
+  return <TooltipProvider delayDuration={220}><div className="status-board-groups" aria-busy={layoutSaving}>
+    {groups.map((group, index) => <StatusBoardGroup key={group.monitor.id} group={group} selection={selection} candidates={candidates}
+      window={snapshot.window} readOnly={readOnly} onEdit={onEdit} onDuplicate={onDuplicate} onDelete={onDelete} onMove={onMove}
+      cancelDrag={cancelDrag} layoutSaving={layoutSaving} onResize={onResize} onOpenExecution={onOpenExecution}
+      groupHandle={sortable && <button type="button" className="status-drag-handle status-group-drag" disabled={layoutSaving}
+        title="上下拖拽调整分组顺序" aria-label={`调整分组「${group.monitor.name}」顺序，可拖拽或使用上下方向键`}
+        onPointerDown={event => startGroupOrder(event, index)} onKeyDown={event => groupKey(event, index)}><GripVertical size={16} /></button>} />)}
+  </div></TooltipProvider>;
 }
 
-function StatusBoardGroup({ group, selection, candidates, window, readOnly, onEdit, onDuplicate, onDelete, onMove, layoutSaving, onResize, onOpenExecution }) {
+function StatusBoardGroup({ group, groupHandle, cancelDrag, selection, candidates, window, readOnly, onEdit, onDuplicate, onDelete, onMove, layoutSaving, onResize, onOpenExecution }) {
   const [expanded, setExpanded] = useState(true);
   const contentID = useId();
-  const cancelDrag = useRef(null);
-  const layoutKey = JSON.stringify(group.items.map(({ id, grid_width }) => [id, grid_width]));
-  // A new snapshot with fresh samples can arrive during a gesture. Only
-  // invalidate the preview if its underlying layout or editability changes.
-  useEffect(() => () => cancelDrag.current?.(), [layoutKey, expanded, readOnly, !!selection, layoutSaving]);
+  useEffect(() => () => cancelDrag.current?.(), [cancelDrag, expanded]);
 
   const startDrag = (event, index, resize) => {
     if (!event.isPrimary || event.button !== 0 || cancelDrag.current || layoutSaving || selection || readOnly) return;
@@ -154,9 +176,9 @@ function StatusBoardGroup({ group, selection, candidates, window, readOnly, onEd
       (target) => resize ? onResize(group.items[index], target) : onMove(group, index, target),
       () => { cancelDrag.current = null; });
   };
-  return <section className="status-board-group" data-state={expanded ? "open" : "closed"}>
+  return <section className="status-board-group" data-group-id={group.monitor.id} data-state={expanded ? "open" : "closed"}>
     <header className="status-group-header">
-      <div className="status-group-identity"><span className="status-group-icon"><Activity size={15} /></span><span><strong>{group.monitor.name}</strong><small>{group.monitor.module_type} · {group.items.length} 个看板项</small></span></div>
+      <div className="status-group-identity">{groupHandle || <span className="status-group-icon"><Activity size={15} /></span>}<span><strong>{group.monitor.name}</strong><small>{group.monitor.module_type} · {group.items.length} 个看板项</small></span></div>
       <div className="status-group-controls"><Badge tone={group.monitor.enabled ? "success" : "muted"}>{group.monitor.enabled ? "监控中" : "已停用"}</Badge><IconButton className="status-group-trigger" size="sm" title={expanded ? "收起分组" : "展开分组"} aria-label={`${expanded ? "收起" : "展开"}${group.monitor.name}`} aria-controls={contentID} aria-expanded={expanded} onClick={() => setExpanded((current) => !current)}><ChevronDown className="status-group-chevron" size={16} /></IconButton></div>
     </header>
     <div id={contentID} className="status-group-content" aria-hidden={!expanded} inert={expanded ? undefined : ""}>
