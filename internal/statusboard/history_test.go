@@ -14,7 +14,13 @@ import (
 
 type historyRepository struct {
 	*store.Store
-	calls map[string]int
+	calls       map[string]int
+	latestCalls []string
+}
+
+func (s *historyRepository) LatestStatusBoardRecord(ctx context.Context, id string) (*core.MonitorRecord, error) {
+	s.latestCalls = append(s.latestCalls, id)
+	return s.Store.LatestStatusBoardRecord(ctx, id)
 }
 
 func (s *historyRepository) ListStatusBoardHistory(ctx context.Context, id string, from, to time.Time, points int) ([]core.MonitorRecord, int, error) {
@@ -41,6 +47,10 @@ func TestTimeSnapshotCachesHistoryAndScopesPublicQueries(t *testing.T) {
 		}
 		for _, suffix := range []string{"a", "b"} {
 			item := core.StatusBoardItem{ID: id + suffix, Name: suffix, MonitorID: id, Enabled: true, HistoryLimit: 20, Source: core.StatusItemSource{Kind: core.StatusSourceResultField, ResultSet: "response", Field: "duration", ValueType: core.StatusValueNumber}, Visualization: core.StatusVisualization{Type: "line"}, Thresholds: []core.StatusThreshold{{Level: "success", Label: "正常"}}, CreatedAt: now, UpdatedAt: now}
+			if suffix == "b" {
+				item.HistoryLimit = 60
+				item.SortOrder = 1
+			}
 			if err := service.NormalizeAndValidate(ctx, &item, true); err != nil {
 				t.Fatal(err)
 			}
@@ -73,5 +83,19 @@ func TestTimeSnapshotCachesHistoryAndScopesPublicQueries(t *testing.T) {
 	scoped, err := service.SnapshotWindow(ctx, window, &core.StatusBoardShare{ItemIDs: []string{"excludedb"}})
 	if err != nil || len(scoped.Groups) != 1 || len(scoped.Groups[0].Items) != 1 || scoped.Groups[0].Items[0].ID != "excludedb" {
 		t.Fatalf("%+v %v", scoped, err)
+	}
+	share := &core.StatusBoardShare{MonitorIDs: []string{"allowed"}}
+	latest, err := service.LatestSnapshot(ctx, share, "")
+	if err != nil || len(latest.Groups) != 1 || len(latest.Groups[0].Items) != 2 || len(repo.latestCalls) != 1 || repo.latestCalls[0] != "allowed" {
+		t.Fatalf("latest calls=%v snapshot=%+v err=%v", repo.latestCalls, latest, err)
+	}
+	for _, item := range latest.Groups[0].Items {
+		if len(item.Samples) != 1 || item.Current == nil || item.Current.RecordID != "allowed-079" {
+			t.Fatal(item)
+		}
+	}
+	hidden, err := service.LatestSnapshot(ctx, share, "excludedb")
+	if err != nil || len(hidden.Groups) != 0 || len(repo.latestCalls) != 1 {
+		t.Fatalf("out-of-scope query: %v %+v %v", repo.latestCalls, hidden, err)
 	}
 }

@@ -95,21 +95,7 @@ func (a *APIServer) requireStatusBoard(c *gin.Context) *statusboard.Service {
 }
 
 func (a *APIServer) getStatusBoard(c *gin.Context) {
-	service := a.requireStatusBoard(c)
-	if service == nil {
-		return
-	}
-	window, err := parseStatusBoardWindow(c.Request.URL.Query(), time.Now().UTC())
-	if err != nil {
-		writeError(c.Writer, http.StatusBadRequest, "invalid_time_range", err.Error())
-		return
-	}
-	snapshot, err := service.SnapshotWindow(c.Request.Context(), window, nil)
-	if err != nil {
-		writeError(c.Writer, http.StatusInternalServerError, "status_board_failed", err.Error())
-		return
-	}
-	writeJSON(c.Writer, http.StatusOK, snapshot)
+	a.serveStatusBoard(c, nil)
 }
 
 func (a *APIServer) listStatusBoardShares(c *gin.Context) {
@@ -244,24 +230,72 @@ func (a *APIServer) getPublicStatusBoardShare(c *gin.Context) {
 		writeError(c.Writer, http.StatusNotFound, "share_not_found", "共享链接不存在或已取消")
 		return
 	}
+	c.Header("Cache-Control", "no-store")
+	c.Header("Referrer-Policy", "no-referrer")
+	c.Header("X-Robots-Tag", "noindex, nofollow")
+	a.serveStatusBoard(c, &share)
+}
+
+func (a *APIServer) serveStatusBoard(c *gin.Context, share *core.StatusBoardShare) {
 	service := a.requireStatusBoard(c)
 	if service == nil {
 		return
 	}
-	window, err := parseStatusBoardWindow(c.Request.URL.Query(), time.Now().UTC())
+	query := c.Request.URL.Query()
+	location, err := a.statusBoardLocation(query)
 	if err != nil {
-		writeError(c.Writer, http.StatusBadRequest, "invalid_time_range", err.Error())
+		writeError(c.Writer, http.StatusBadRequest, "invalid_timezone", err.Error())
 		return
 	}
-	snapshot, err := service.SnapshotWindow(c.Request.Context(), window, &share)
+	var snapshot core.StatusBoardSnapshot
+	view := query.Get("view")
+	switch view {
+	case "latest":
+		if query.Has("range") || query.Has("from") || query.Has("to") || query.Has("max_points") {
+			writeError(c.Writer, http.StatusBadRequest, "invalid_time_range", "view=latest 不支持时间范围或抽样参数")
+			return
+		}
+		itemID := strings.TrimSpace(query.Get("item_id"))
+		if query.Has("item_id") && (itemID == "" || len(query["item_id"]) != 1) {
+			writeError(c.Writer, http.StatusBadRequest, "invalid_item_id", "请提供一个非空的看板项 ID")
+			return
+		}
+		snapshot, err = service.LatestSnapshot(c.Request.Context(), share, itemID)
+	case "":
+		if query.Has("item_id") {
+			writeError(c.Writer, http.StatusBadRequest, "invalid_view", "item_id 仅支持 view=latest")
+			return
+		}
+		window, parseErr := parseStatusBoardWindow(query, time.Now().UTC())
+		if parseErr != nil {
+			writeError(c.Writer, http.StatusBadRequest, "invalid_time_range", parseErr.Error())
+			return
+		}
+		snapshot, err = service.SnapshotWindow(c.Request.Context(), window, share)
+	default:
+		writeError(c.Writer, http.StatusBadRequest, "invalid_view", "不支持的看板视图")
+		return
+	}
 	if err != nil {
 		writeError(c.Writer, http.StatusInternalServerError, "status_board_failed", err.Error())
 		return
 	}
-	c.Header("Cache-Control", "no-store")
-	c.Header("Referrer-Policy", "no-referrer")
-	c.Header("X-Robots-Tag", "noindex, nofollow")
-	writeJSON(c.Writer, http.StatusOK, filterPublicStatusBoardSnapshot(snapshot, share))
+	if location != nil {
+		localizeStatusBoardTimes(&snapshot, location)
+	}
+	if view == "latest" {
+		writeJSON(c.Writer, http.StatusOK, latestStatusBoardValues(snapshot))
+		return
+	}
+	if share != nil {
+		response := filterPublicStatusBoardSnapshot(snapshot, *share)
+		if location != nil {
+			response.GeneratedAt = response.GeneratedAt.In(location)
+		}
+		writeJSON(c.Writer, http.StatusOK, response)
+		return
+	}
+	writeJSON(c.Writer, http.StatusOK, snapshot)
 }
 
 func normalizeStatusBoardShareSelection(snapshot core.StatusBoardSnapshot, monitorIDs, itemIDs []string) ([]string, []string, error) {

@@ -58,3 +58,42 @@ func parseStatusBoardWindow(query url.Values, now time.Time) (*core.StatusBoardW
 	}
 	return window, nil
 }
+
+// A missing timezone preserves the original response, including custom window offsets.
+func (a *APIServer) statusBoardLocation(query url.Values) (*time.Location, error) {
+	names, ok := query["timezone"]
+	if !ok {
+		return nil, nil
+	}
+	if len(names) != 1 || names[0] == "" {
+		return nil, errors.New("timezone 需要一个非空的时区名称")
+	}
+	if names[0] == "scheduler" {
+		return a.runtimeSnapshot().SchedulerLocation(), nil
+	}
+	location, err := time.LoadLocation(names[0])
+	if err != nil {
+		return nil, errors.New("不支持的 timezone，请使用 UTC、scheduler 或 IANA 时区名称，例如 Asia/Shanghai")
+	}
+	return location, nil
+}
+
+// Only format the response after selecting records. The query interval and the
+// instants used by the evaluator must not shift with the requested display zone.
+func localizeStatusBoardTimes(snapshot *core.StatusBoardSnapshot, location *time.Location) {
+	if window := snapshot.Window; window != nil {
+		window.From = window.From.In(location)
+		window.To = window.To.In(location)
+	}
+	for _, group := range snapshot.Groups {
+		for _, item := range group.Items {
+			for i := range item.Samples {
+				sample := &item.Samples[i]
+				sample.StartedAt = sample.StartedAt.In(location)
+			}
+			if item.Current != nil {
+				item.Current.StartedAt = item.Current.StartedAt.In(location)
+			}
+		}
+	}
+}

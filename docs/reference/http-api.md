@@ -2,9 +2,13 @@
 
 Meerkit 管理 API 前缀为 `/api/v1`，请求与响应默认使用 JSON。该 API 同时服务仓库内管理界面。
 
+::: tip 已有看板分享链接
+将 `/shared/status-board/<token>` 换成 `/api/v1/public/status-board/<token>` 即可用 GET 获取 JSON，无需管理员登录。只做数据展示时，追加 [`?view=latest`](/reference/status-board-api#只读最新值) 可省去历史样本。
+:::
+
 ## 认证与 CSRF
 
-以下端点无需任何认证；其余管理 API 可使用管理员会话或具备相应作用域的 Bearer API token：
+以下端点无需管理员会话。公共看板使用路径中的分享令牌，浏览器扩展使用配对令牌。
 
 - `GET /healthz`
 - `GET /readyz`
@@ -25,7 +29,9 @@ Meerkit 管理 API 前缀为 `/api/v1`，请求与响应默认使用 JSON。该 
 }
 ```
 
-除 `GET`、`HEAD`、`OPTIONS` 外的请求必须同时带 Cookie 和 `X-CSRF-Token`。错误响应统一为：
+使用管理员会话调用受保护的接口时，除 `GET`、`HEAD`、`OPTIONS` 外的请求必须同时带 Cookie 和 `X-CSRF-Token`。支持 REST API Token 的接口也可以用 `Authorization: Bearer <token>`，读取需要 `api:read`，写入需要 `api:write`，无需 CSRF Token。
+
+例如，未登录时请求管理看板会收到以下错误响应。
 
 ```json
 {
@@ -145,10 +151,22 @@ Token 列表默认按创建时间倒序返回分页结果。`q` 会匹配名称�
 
 ## 状态看板
 
+**读取看板项的数据请用快照接口**。完整路径为 `GET /api/v1/public/status-board/:token`（分享范围）或 `GET /api/v1/status-board`（管理看板）。默认从 `groups[].items[]` 按 `id` 筛选，取 `current` 和 `samples`。单项详情只返回配置和运行状态。
+
+**只读最新值**时，两个地址都可追加 `?view=latest`，可选 `&item_id=<看板项ID>` 限定一项。响应为扁平的 `items[]`，直接读取 `value`、`display`、`unit` 和 `started_at`。该模式不能与时间范围或抽样参数混用。详见[最新值示例](/reference/status-board-api#只读最新值)。
+
+`started_at` 是执行开始时间，默认按 UTC 返回。两个接口都支持 `timezone=Asia/Shanghai` 或 `timezone=scheduler`，例如 `?view=latest&timezone=Asia/Shanghai`。详见[执行时间与时区](/reference/status-board-api#执行时间与时区)。
+
+[从分享链接读取数据](/reference/status-board-api) · [响应字段](/reference/status-board-api#响应字段) · [管理分享链接](/reference/status-board-api#管理分享链接)
+
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
 | GET | `/status-board` | 按监控分组的完整快照 |
 | GET | `/public/status-board/:token` | 仅返回链接授权范围内的只读看板快照 |
+| GET/POST | `/status-board/shares` | 列出分享链接或创建分享 |
+| PATCH/DELETE | `/status-board/shares/:id` | 更新分享名称和范围或停用链接 |
+| POST | `/status-board/shares/:id/restore` | 恢复原链接 |
+| DELETE | `/status-board/shares/:id/permanent` | 永久删除已停用的链接 |
 | GET | `/status-board/sources?monitor_id=...` | 可选条件与结果来源 |
 | PUT | `/status-board/groups/order` | 按 `monitor_ids` 数组保存全部看板分组的顺序 |
 | PUT | `/status-board/order` | 按 `monitor_id` 和 `item_ids` 数组保存组内卡片顺序 |
@@ -160,17 +178,9 @@ Token 列表默认按创建时间倒序返回分页结果。`q` 会匹配名称�
 
 调整分组顺序时，按目标顺序提交当前管理看板中每个分组的监控 ID，例如 `{"monitor_ids":["monitor-b","monitor-a"]}`。成功返回 HTTP 204。提交重复、不存在或不完整的分组集合会返回 HTTP 409 和 `invalid_order`，请获取最新快照后重试。
 
-创建和更新支持 `"visualization": {"type": "line"}`。所有来源支持 `status`（默认状态条）和 `stat`（指标卡）。数值来源还支持 `line`、`area`、`bar`、`scatter`。PATCH 省略该字段时保留原设置。
+创建和更新支持 `"visualization": {"type": "line"}`。所有来源支持 `status`（默认状态条）和 `stat`（指标卡）。数值来源还支持 `line`、`smooth`、`step`、`area`、`bar`、`scatter`。叠加卡片使用 `overlay`，在 `visualization.series` 指定 2–6 张数值卡片的 `id` 和各自的 `type`（`line`、`bar` 或 `area`）。PATCH 省略 `visualization` 时保留原设置。`grid_width` 为 0 时自动布局，1–12 表示固定列数。
 
-管理与分享快照使用相同的查询参数。
-
-| 参数 | 说明 |
-| --- | --- |
-| `range` | 默认 `recent` 使用各项的 `history_limit`。时间模式可选 `1h`、`6h`、`24h`、`7d`、`30d`、`90d` 或 `custom` |
-| `from`、`to` | 自定义范围需同时提供两个 RFC 3339 时间戳，可省略 `range=custom`。按执行开始时间筛选，包含两端，跨度大于零且不超过 90 天。使用预设时请省略这两个参数 |
-| `max_points` | 时间模式的点数上限，范围 20 到 1000，默认 500 |
-
-例如 `GET /api/v1/status-board?range=24h&max_points=300`。时间模式返回 `window`，含 `from`、`to` 和 `max_points`。看板项的 `sample_count` 表示该区间执行总数，`sampled` 表示是否抽样，`current` 为区间最后一次执行的样本。带单位的结果返回 `unit`。样本 `approximate=true` 表示页面缩略值。无效范围返回 HTTP 400 和 `invalid_time_range`。
+管理与分享快照使用相同的[时间范围与抽样参数](/reference/status-board-api#时间范围与抽样)。省略参数时返回最近执行样本。用 `?range=24h&max_points=300` 读取过去 24 小时每项最多 300 个点，用 `from` 和 `to` 指定自定义时段。
 
 ## 插件
 

@@ -13,6 +13,9 @@ hero:
       text: 开始使用
       link: /guide/getting-started
     - theme: alt
+      text: 分享看板 API
+      link: /reference/status-board-api
+    - theme: alt
       text: 开发插件
       link: /development/plugin-go
 

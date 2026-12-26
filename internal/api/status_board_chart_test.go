@@ -95,6 +95,20 @@ func TestStatusBoardChartAPIAndPublicTimeRange(t *testing.T) {
 	if err := json.Unmarshal(response.Body.Bytes(), &public); err != nil || response.Code != 200 || public.Window == nil || len(public.Groups) != 1 || public.Groups[0].Items[0].Visualization.Type != "stat" || len(public.Groups[0].Items[0].Samples) != 1 {
 		t.Fatalf("%s %v", response.Body, err)
 	}
+	response = request(http.MethodGet, "/api/v1/public/status-board/"+token+"?range=1h&timezone=Asia/Shanghai", "", gin.Params{{Key: "token", Value: token}}, server.getPublicStatusBoardShare)
+	var localized publicStatusBoardResponse
+	if err := json.Unmarshal(response.Body.Bytes(), &localized); err != nil || response.Code != 200 || localized.Window == nil || len(localized.Groups) != 1 || len(localized.Groups[0].Items) != 1 {
+		t.Fatalf("%s %v", response.Body, err)
+	}
+	card := localized.Groups[0].Items[0]
+	if card.Current == nil || len(card.Samples) != 1 || !card.Current.StartedAt.Equal(record.StartedAt) || !card.Samples[0].StartedAt.Equal(record.StartedAt) || card.Current.RecordID != record.ID {
+		t.Fatalf("timezone changed execution: %s", response.Body)
+	}
+	for _, timestamp := range []time.Time{localized.GeneratedAt, localized.Window.From, localized.Window.To, card.Current.StartedAt, card.Samples[0].StartedAt} {
+		if _, offset := timestamp.Zone(); offset != 8*60*60 {
+			t.Fatalf("unexpected offset in %v", timestamp)
+		}
+	}
 	response = request(http.MethodGet, "/api/v1/status-board?range=bad", "", nil, server.getStatusBoard)
 	if response.Code != http.StatusBadRequest {
 		t.Fatal(response.Code)

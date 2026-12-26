@@ -171,6 +171,7 @@ type CleanupRepository interface {
 type StatusBoardServiceRepository interface {
 	GetMonitor(context.Context, string) (core.Monitor, error)
 	ListMonitors(context.Context) ([]core.Monitor, error)
+	LatestStatusBoardRecord(context.Context, string) (*core.MonitorRecord, error)
 	ListRecords(context.Context, string, int) ([]core.MonitorRecord, error)
 	ListStatusBoardHistory(context.Context, string, time.Time, time.Time, int) ([]core.MonitorRecord, int, error)
 	ListStatusBoardItems(context.Context) ([]core.StatusBoardItem, error)

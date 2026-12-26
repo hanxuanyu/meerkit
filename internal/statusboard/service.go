@@ -261,6 +261,23 @@ func (s *Service) Snapshot(ctx context.Context) (core.StatusBoardSnapshot, error
 // SnapshotWindow applies the requested time interval before sampling. An optional
 // share scope is enforced before querying records to avoid loading other items.
 func (s *Service) SnapshotWindow(ctx context.Context, window *core.StatusBoardWindow, scope *core.StatusBoardShare) (core.StatusBoardSnapshot, error) {
+	return s.snapshot(ctx, scope, snapshotOptions{window: window})
+}
+
+type snapshotOptions struct {
+	window *core.StatusBoardWindow
+	latest bool
+	itemID string
+}
+
+// LatestSnapshot applies the same share selection and ordering as SnapshotWindow.
+// Overlay cards have no measurements of their own.
+func (s *Service) LatestSnapshot(ctx context.Context, scope *core.StatusBoardShare, itemID string) (core.StatusBoardSnapshot, error) {
+	return s.snapshot(ctx, scope, snapshotOptions{latest: true, itemID: itemID})
+}
+
+func (s *Service) snapshot(ctx context.Context, scope *core.StatusBoardShare, options snapshotOptions) (core.StatusBoardSnapshot, error) {
+	window := options.window
 	if window != nil {
 		if window.From.IsZero() || !window.To.After(window.From) || window.To.Sub(window.From) > 90*24*time.Hour || window.MaxPoints < 20 || window.MaxPoints > 1000 {
 			return core.StatusBoardSnapshot{}, errors.New("看板时间范围或采样上限无效")
@@ -286,6 +303,9 @@ func (s *Service) SnapshotWindow(ctx context.Context, window *core.StatusBoardWi
 	cache := map[string]history{}
 	sources := map[string]Sources{}
 	for _, item := range items {
+		if options.latest && (item.Visualization.Type == "overlay" || (options.itemID != "" && item.ID != options.itemID)) {
+			continue
+		}
 		if scope != nil {
 			allowed := false
 			for _, id := range scope.MonitorIDs {
@@ -314,18 +334,26 @@ func (s *Service) SnapshotWindow(ctx context.Context, window *core.StatusBoardWi
 			group.Items = append(group.Items, core.StatusBoardItemView{StatusBoardItem: item, SourceLabel: "叠加分析", Samples: []core.StatusSample{}})
 			continue
 		}
-		key := fmt.Sprintf("%s:%d", item.MonitorID, item.HistoryLimit)
-		if window != nil {
-			key = item.MonitorID
+		key := item.MonitorID
+		if window == nil && !options.latest {
+			key = fmt.Sprintf("%s:%d", item.MonitorID, item.HistoryLimit)
 		}
 		loaded, cached := cache[key]
 		if !cached {
 			var loadErr error
-			if window == nil {
+			switch {
+			case options.latest:
+				var latest *core.MonitorRecord
+				latest, loadErr = s.store.LatestStatusBoardRecord(ctx, item.MonitorID)
+				if latest != nil {
+					loaded.records = []core.MonitorRecord{*latest}
+					loaded.total = 1
+				}
+			case window == nil:
 				loaded.records, loadErr = s.store.ListRecords(ctx, item.MonitorID, item.HistoryLimit)
 				reverseRecords(loaded.records)
 				loaded.total = len(loaded.records)
-			} else {
+			default:
 				loaded.records, loaded.total, loadErr = s.store.ListStatusBoardHistory(ctx, item.MonitorID, window.From, window.To, window.MaxPoints)
 			}
 			if loadErr != nil {

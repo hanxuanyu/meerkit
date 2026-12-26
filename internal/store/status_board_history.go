@@ -2,11 +2,34 @@ package store
 
 import (
 	"context"
+	"database/sql"
+	"encoding/json"
 	"errors"
 	"time"
 
 	"meerkit/internal/core"
 )
+
+// LatestStatusBoardRecord reads only the fields used by the sample evaluator.
+// Include failed executions so the board never silently falls back to stale data.
+func (s *Store) LatestStatusBoardRecord(ctx context.Context, monitorID string) (*core.MonitorRecord, error) {
+	var row monitorRecordModel
+	err := s.orm.NewSelect().Model(&row).Column("id", "started_at", "condition_state", "result_json").
+		Where("monitor_id = ?", monitorID).OrderExpr("started_at DESC, id DESC").Limit(1).Scan(ctx)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	record := &core.MonitorRecord{
+		ID: row.ID, MonitorID: monitorID, StartedAt: time.UnixMicro(row.StartedAt).UTC(), ConditionState: row.ConditionState,
+	}
+	if err := json.Unmarshal([]byte(row.ResultJSON), &record.Result); err != nil {
+		return nil, err
+	}
+	return record, nil
+}
 
 // ListStatusBoardHistory returns actual records across the whole time interval.
 // Dense intervals retain one record per time bucket plus both endpoints. No

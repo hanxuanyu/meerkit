@@ -78,6 +78,7 @@ export default defineConfig({
           items: [
             { text: "命令行", link: "/reference/cli" },
             { text: "HTTP API", link: "/reference/http-api" },
+            { text: "分享看板 API", link: "/reference/status-board-api" },
             { text: "浏览器 Action", link: "/reference/browser-actions" },
             { text: "插件清单", link: "/reference/plugin-manifest" },
             { text: "配置字段", link: "/reference/configuration" },
